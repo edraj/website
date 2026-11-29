@@ -39,7 +39,7 @@ dm "$DMART/user/profile" | jq -c '{status, shortname: .records[0].shortname}'
 ## Five rules that prevent most mistakes
 
 1. **Names.** Shortnames and space names are letters, digits and `_` only (Arabic letters and digits too): **no dashes, dots or spaces**, at most 64 characters (32 for a space). A dash is refused with `invalid shortname`. Send `"shortname": "auto"` to let the server pick one.
-2. **Folders and schemas first.** Create a space, then its folders (`resource_type: folder`), then schemas (`resource_type: schema` under subpath `schema`), then entries. An entry names its schema with `payload.schema_shortname`; without one, its body is stored unchecked.
+2. **Folders and schemas first.** Create a space, then its folders (`resource_type: folder`), then schemas (`resource_type: schema` under subpath `schema`), then entries. An entry names its schema with `payload.schema_shortname`; without one, its body is stored unchecked. A folder's own settings are its JSON `payload.body`, checked against management's `folder_rendering` schema when the payload names it: the columns cxb and catalog list it with (`index_attributes`, the one required field), their CSV buttons (`allow_csv`, `allow_upload_csv`), their watch for changes (`stream`), and what the server lets into the folder (`content_resource_types`, `content_schema_shortnames`, `workflow_shortnames`, `unique_fields`). Read `references/folders.md` before writing one; that schema refuses an unknown field.
 3. **Users, roles, permissions and groups live in the `management` space**, under `users`, `roles`, `permissions` and `groups`. Only an account of type `admin`, the built-in `dmart`, or one the instance exempts (`MANAGEMENT_EXEMPT_ACCOUNTS`, `MANAGEMENT_EXEMPT_ROLES`) reaches them. Any other account's grants on them count only for its own user record, and grants that anonymous or every signed-in user holds reach nothing in `management`. Adding grants won't change that, so say so instead.
 4. **Check every write's answer.** `/managed/request` takes several records at once. If any fails, the others are still written, and the answer is `status: failed` with code `430`. `error.info[0].failed` lists each failed record with its reason. HTTP `401` also means "not allowed", not only "not signed in".
 5. **Tickets move through their workflow.** A ticket (`resource_type: ticket`) names a `workflow_shortname`. Change its state with `PUT /managed/progress-ticket/...`, never by writing `state` in an update.
@@ -248,7 +248,7 @@ Open the page that matches the task; each is the dmart.cc documentation page of 
 | `references/api-docs.md` | Every route, request and response; sign-in and OTP flows; error codes; WebSocket; MCP tools |
 | `references/query-search.md` | The full search syntax, negation, arrays, sorting, paging, totals, CSV export, aggregation, joins |
 | `references/data-model.md` | Entries, resource types, payloads, schemas, attachments, history |
-| `references/folders.md` | Folder settings, what the admin UI reads, uniqueness rules |
+| `references/folders.md` | A folder's `folder_rendering` settings, what cxb and catalog do with each, the content rules and uniqueness the server enforces |
 | `references/entity-lifecycle.md` | Create, update, move and delete in detail; dry runs; import and export |
 | `references/tickets.md` | Workflows, transitions, roles, resolutions, assignment, locks |
 | `references/access-control.md` | Permissions, roles, groups, ACLs, conditions, row filters, account rules |
