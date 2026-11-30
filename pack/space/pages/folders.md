@@ -89,7 +89,7 @@ These four are not just UI hints — the **backend** enforces them on the folder
 
 ## 6. Props — action toggles
 
-Booleans meant to show or hide the corresponding buttons/affordances in an admin UI for this folder. They shape what an operator _can do_ from the listing. Of the bundled UIs, catalog acts on `allow_csv` and `allow_upload_csv`; cxb's folder editor sets every toggle, but neither UI acts on the others, which are there for front ends that read them.
+Booleans meant to show or hide the corresponding buttons/affordances in an admin UI for this folder. They shape what an operator _can do_ from the listing. Both bundled UIs act on `allow_csv` and `allow_upload_csv`, showing their CSV buttons only when these are on; cxb's folder editor sets every toggle, but neither UI acts on the others, which are there for front ends that read them.
 
 | Property | Default | Effect |
 |---|---|---|
@@ -117,7 +117,7 @@ These decide _which_ entries the listing loads, in what order, and how it behave
 | `filter` | `object[]` | Additional filter options meant for above the listing; neither bundled UI reads it. |
 | `disable_filter` | `boolean` | Meant to hide the search/filter icon for this folder; neither bundled UI reads it. |
 | `expand_children` | `boolean` | Both bundled UIs then list the folder's whole subtree, not just the entries directly inside it. |
-| `stream` | `boolean` | Enables a folder-level **websocket watch**: cxb subscribes to the folder and flags its Refresh button when an entry changes. Only subscribers who may read the changed record hear of it. |
+| `stream` | `boolean` | Enables a folder-level **websocket watch**: both bundled UIs subscribe to the folder. cxb flags its Refresh button when an entry changes, and catalog reloads the listing when an entry is created, updated or deleted. Only subscribers who may read the changed record hear of it. |
 
 ## 8. `index_attributes` in depth
 
@@ -180,7 +180,7 @@ sequenceDiagram
 
 4. **Fetch** entries: the folder's own entries, or its whole subtree with `expand_children`. In cxb, `sort_by`/`sort_type` give the starting order (default `shortname` / `ascending`) and `query.search` narrows the list.
 
-5. **Toolbar**: in catalog, CSV download appears only if `allow_csv`, and CSV upload only if `allow_upload_csv`.
+5. **Toolbar**: in both, CSV download appears only if `allow_csv`, and CSV upload only if `allow_upload_csv`.
 
 6. **Create form**: driven by `content_schema_shortnames` — _zero_ schemas → a free-form entry; _one_ → that schema's form is auto-loaded and rendered; _many_ → the user picks which schema first. cxb's create dialog offers only the resource types and schemas the folder lists, when it lists any. Catalog's Create New Item offers the folder's own schemas with the first one picked, or, in a folder that lists none, every schema in the space with none picked. It always offers "No schema" too, since the server accepts an item without one; such an item can be given a body in JSON, Markdown, HTML or plain text. It creates content and tickets, as far as the folder's `content_resource_types` and the user's grants allow, a ticket with one of the folder's `workflow_shortnames` or else of the space's workflows; where it can create neither, the button does not show.
 
