@@ -14,6 +14,8 @@ DMART treats data as a first-class citizen, moving beyond traditional database c
 
 **Hierarchical** Organize data into intuitive Spaces and Subpaths, similar to a file system.
 
+**Catalogs** In the catalog app, a folder opens as a table, cards, a board, a calendar, a gallery or a graph, with fields its editors choose on a Fields page and readers filter and sort by. New catalog sets up a space in four steps, from a template or blank, with sample rows or a CSV file. Items link to one another and open beside their folder, a catalog's Markdown pages show live tiles, charts and tables read from its folders, and its meetings keep their action items (see [Catalog folder pages](/folders#catalog-folder-pages)).
+
 **Multilingual** Display names and descriptions are kept in English, Arabic and Kurdish side by side.
 
 ```mermaid
@@ -103,7 +105,7 @@ sequenceDiagram
 
 - **Solution Packs:** csdmart's source repository carries ready-made applications defined as data, in `packs/`: `org`, `catalogue`, `assets`, `servicedesk`, `approvals`, `kb`, `datamart` and the optional `comms`. Each is a space with its folders and schemas, plus the roles and permissions that make it usable. `packs/install.sh` installs every pack but `comms`, or `--packs a,b` with their dependencies; `--public` opens a pack's public roles to anonymous users, `--plugins` deploys its plugins, `--dry-run` prints the plan, and `--force` allows a downgrade. `packs/reset.sh` removes a pack.
 
-- **Pack Updates Keep Your Edits:** Each install leaves a receipt at `management/packs/<name>`, with a checksum of the grants, state and names of each space, role and permission it ships. A later update never overwrites or deletes an entry, space, role or permission you changed: one the pack changed too is skipped and named, and one the new version drops is kept if you changed it. Installing over rows already there keeps those that differ from the pack.
+- **Pack Updates Keep Your Edits:** Each install leaves a receipt at `management/packs/<name>`, with a checksum of the grants, state and names of each space, role and permission it ships. A later update never overwrites or deletes an entry, space, role or permission you changed: one the pack changed too is skipped and named, and one the new version drops is kept if you changed it. A space or a user the new version drops is always kept, and named in the plan for you to delete if anyone should. Installing over rows already there keeps those that differ from the pack.
 
 - **Comparing Packs With an Instance:** `packs/diff.sh` compares packs with a live instance and changes nothing. It reports each row a pack ships as the same, differing (the fields are named, not their values), changed on the instance, or missing, counts the records beyond the pack in each folder, and exits 1 on any difference. It reads by folder and shortname, never walks a space and never reads a user, so it is safe against production. It signs in as `dmart` unless `--admin` names another account, which must be of type `admin` or exempt to see management's roles and permissions (see [The Management Space](/access-control#the-management-space)).
 

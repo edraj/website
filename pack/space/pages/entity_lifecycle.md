@@ -79,6 +79,7 @@ The primary endpoint for CRUD operations is `POST /managed/request`. It accepts 
 | `assign` | Change an entry's owner (`owner_shortname`), its owner group (`owner_group_shortname`), or both, and nothing else |
 | `update_acl` | Modify Access Control Lists |
 | `patch` | Same handling as `update` |
+| `append` | Add lines to a jsonl attachment or rows to a csv one |
 
 `/managed/request` sends spaces, users, roles, groups and permissions to their own tables, and attachments to theirs. The other write paths write entries only: MCP `dmart_create` and `dmart_update` and `/managed/resources_from_csv` refuse a `space`, `user`, `role`, `group` or `permission` record, and the attachment types, with `NOT_SUPPORTED_TYPE` (217), the CSV import once for the whole file; `/managed/resource_with_payload` takes entries and attachments, and refuses the others before it reads the file. A row stored in `entries` under one of those types, written before these checks, is not updated or moved by a request that declares it `content`: once the caller is admitted on its real type, the answer is `NOT_SUPPORTED_TYPE` (217). It can still be deleted.
 
@@ -263,6 +264,27 @@ The `assign` request type hands an entry to another owner, another owner group, 
         "owner_shortname": "alice",
         "owner_group_shortname": "editors"
       }
+    }
+  ]
+}
+```
+
+#### Adding to a jsonl or csv attachment: `append`
+
+The `append` request type adds to the end of an attachment whose `payload.content_type` is `jsonl` or `csv`, uploaded first through `/managed/resource_with_payload`. It is judged as an update of that attachment. A jsonl file takes `attributes.lines`, a non-empty array of JSON values, each written as one line. A csv file takes `attributes.rows`, a non-empty array of rows, each an array of cells (strings, numbers, booleans or `null` for an empty cell), as many as the file's header row has columns; cells are quoted where they must be, and rows end as the header does (`\r\n` or `\n`). A csv with no header row takes no rows. A file whose last line has no newline gets one first. A request whose lines or rows do not fit is refused with `INVALID_DATA` and adds nothing.
+
+Appends made at the same time each wait for the one before, so none is lost. The file may not grow past `MAX_UPLOAD_SIZE_MB`. `payload.checksum` becomes the SHA-256 of the new file, `payload.client_checksum` is removed, and the attachment's history records the new checksum. The answer's record carries `appended` (the number of lines or rows added), `length` (the file's new size in bytes) and `checksum`. Each append writes the whole file again in the database, so its cost grows with the file's size, not with what is added.
+
+```json
+{
+  "space_name": "data",
+  "request_type": "append",
+  "records": [
+    {
+      "resource_type": "data_asset",
+      "subpath": "/logs",
+      "shortname": "events",
+      "attributes": { "lines": [{ "at": "2026-11-30T10:00:00+03:00", "kind": "sign_in" }] }
     }
   ]
 }

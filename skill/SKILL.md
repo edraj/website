@@ -54,7 +54,7 @@ dm "$DMART/user/profile" | jq -c '{status, shortname: .records[0].shortname}'
                                               "body": { "title": "Dune", "year": 1965 } } } } ] }
 ```
 
-- `request_type`: `create`, `update`, `patch` (the same as `update`), `delete`, `move`, `assign`, `update_acl`.
+- `request_type`: `create`, `update`, `patch` (the same as `update`), `delete`, `move`, `assign`, `update_acl`, `append` (lines added to a jsonl attachment, rows to a csv one).
 - **Update merges.** Fields you send replace those fields. `payload.body` merges key by key, like a JSON merge patch: a key set to `null` is removed, keys you leave out stay. Lists such as `tags` are replaced whole.
 - A create answers with the records it wrote; an update answers with none. Read the entry back if you need it.
 - `move` renames or moves: `attributes: {src_subpath, src_shortname, dest_subpath, dest_shortname}`.

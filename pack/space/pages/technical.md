@@ -47,7 +47,7 @@ DMART ships two **Svelte 5 + Vite** single-page apps that are **embedded directl
 
 - **CXB (`/cxb`):** the Customer eXperience Builder — the primary administrative interface.
 
-- **Catalog (`/cat`):** a user-facing app for browsing and publishing entries, with threaded comments and reactions, messaging, polls, surveys and notifications.
+- **Catalog (`/cat`):** a user-facing app for browsing and publishing entries, with threaded comments and reactions, messaging, polls, surveys and notifications, and catalogs: folders shown as tables, boards, calendars, galleries or graphs, linked items, pages of live data, and meetings with their action items.
 
 - **Under the hood:** Svelte 5, @roxi/routify v3, Vite, Tailwind CSS with Flowbite, and Svelte stores for state.
 
