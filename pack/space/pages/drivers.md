@@ -131,6 +131,10 @@ Second factors
 
 `Dmart.Client` has no calls for security keys or authenticator apps. An account with either answers `LoginAsync` with a `DmartException` whose `Error.Code` is `OTP_NEEDED` (115), with the step it asks for in `Error.Info[0]`. `LoginByAsync` can send an authenticator app's `totp`, or a `recovery_code`, beside the account's name and password, but not a key's answer.
 
+Adding to a jsonl or csv attachment (Dmart.Client 1.8.3)
+
+`Dmart.Client` has no `append` call of its own. Send it through `RequestAsync` with `RequestType.Append`, one record per attachment (its `ResourceType`, `Subpath` and `Shortname`), and `lines` or `rows` in the record's `Attributes` ([`append`](/entity-lifecycle#adding-to-a-jsonl-or-csv-attachment-append)).
+
 Errors and retired calls
 
 - **A failed record in a batch.** When any record of a `RequestAsync` (`/managed/request`) fails, the call throws a `DmartException` whose `Error.Code` is `SOMETHING_WRONG` (430). Each failed record's own code and message are in `Error.Info[0]["failed"]`, as `error_code` and `error`: a payload that fails its schema is `INVALID_DATA` (402), "payload failed schema validation", listing each failing constraint.
