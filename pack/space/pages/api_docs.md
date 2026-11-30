@@ -141,7 +141,7 @@ A query that leaves out `limit` gets `DEFAULT_QUERY_LIMIT` rows (10 by default).
 | Enum | Values |
 |---|---|
 | **ResourceType** (31) | `user`, `group`, `folder`, `schema`, `content`, `log`, `acl`, `comment`, `media`, `data_asset`, `locator`, `relationship`, `alteration`, `history`, `space`, `permission`, `role`, `ticket`, `json`, `lock`, `post`, `reaction`, `reply`, `share`, `plugin_wrapper`, `notification`, `csv`, `jsonl`, `sqlite`, `parquet`, `integration` |
-| **RequestType** (7) | `create`, `update`, `patch`, `update_acl`, `assign`, `delete`, `move` |
+| **RequestType** (8) | `create`, `update`, `patch`, `update_acl`, `assign`, `delete`, `move`, `append` |
 | **ContentType** (22) | `text`, `comment`, `reaction`, `markdown`, `html`, `json`, `image`, `image_jpeg`, `image_png`, `image_svg`, `image_gif`, `image_webp`, `python`, `pdf`, `audio`, `video`, `csv`, `parquet`, `jsonl`, `apk`, `sqlite`, `binary` |
 | **ActionType** (11) | `query`, `view`, `update`, `create`, `delete`, `attach`, `assign`, `move`, `progress_ticket`, `lock`, `unlock` |
 | **QueryType** (12) | `search`, `subpath`, `events`, `history`, `tags`, `random`, `spaces`, `counters`, `reports`, `aggregation`, `attachments`, `attachments_aggregation` |
@@ -227,7 +227,7 @@ Some codes look like HTTP statuses and are not: `400` is a name already taken (H
 | 121 | `JQ_ERROR` | 400 / 503 | `400`: a `jq_filter` that is invalid or fails. `503`: no `jq` on the server. |
 | 122 | `SQL_TIMEOUT` | 400 | A [SQL query over datasets](#sql-over-sqlite-datasets) ran past `DATA_ASSET_SQL_TIMEOUT_MS`, or was cancelled. |
 | 123 | `SQL_BUSY` | 503 | `DATA_ASSET_SQL_MAX_CONCURRENT` SQL queries over datasets are running, or `DATA_ASSET_SQL_MAX_CONCURRENT_PER_USER` of the caller's. |
-| 230 | `INVALID_ROUTE` | 422 / 405 / 400 | No such route, or a method the route does not take. `400`: SQL over datasets while `DATA_ASSET_SQL` is off. |
+| 230 | `INVALID_ROUTE` | 404 / 405 / 400 | No such route, or a method the route does not take. `400`: SQL over datasets while `DATA_ASSET_SQL` is off. |
 | 504 | `REQUEST_TIMEOUT` | 504 | The request ran past `REQUEST_TIMEOUT`. |
 
 Sign-in and tokens:
@@ -314,7 +314,7 @@ The access token's header is `{"alg":"RS256","typ":"at+jwt","kid":…}`, naming 
 
 GET `/user/profile`
 
-Retrieves the profile of the currently logged-in user: contact details, `type`, `roles`, `groups`, `payload`, and the avatar attachment when there is one. The profile's `attributes.permissions` is deprecated; read the map from `/user/permissions`, whose keys it shares.
+Retrieves the profile of the currently logged-in user: contact details, `type`, `roles`, `groups` and `payload`. It carries no attachments: an account's avatar is a `media` attachment under `personal/people/<shortname>/protected/avatar`, which clients read with an `attachments` query there. The profile's `attributes.permissions` is deprecated; read the map from `/user/permissions`, whose keys it shares.
 
 GET `/user/permissions`
 
@@ -322,7 +322,7 @@ Returns the caller's permission map as `attributes.permissions`, keyed `space:su
 
 POST `/user/profile`
 
-Updates the profile of the currently logged-in user: `displayname`, `description`, `language` and `payload`. A new `password` needs the current one in `old_password`, also under `force_password_change`: without it the answer is `PASSWORD_RESET_ERROR` (HTTP `403`), and a wrong one answers `UNMATCHED_DATA` (HTTP `401`) and counts toward the lockout. An account with no password cannot set one here (`PASSWORD_RESET_ERROR` too); it gets its first one through a password reset. Email and phone change only through `/user/verify-contact`, the device only by signing in from it, and payload fields listed in `USER_PROFILE_PAYLOAD_PROTECTED_FIELDS` not at all. The payload keeps the record's `schema_shortname` and `content_type`: a request that changes or clears either is refused with `PROTECTED_FIELD`, and a record with none may take only `USER_PAYLOAD_SCHEMA`. The `payload` is checked against its schema only when the update changes it, so a request that sends none, or sends the stored one back, is not refused because the schema has since tightened; a user update through `/managed/request` is checked the same way.
+Updates the profile of the currently logged-in user: `displayname`, `description`, `language` and `payload`. A new `password` needs the current one in `old_password`, also under `force_password_change`: without it the answer is `PASSWORD_RESET_ERROR` (HTTP `403`), and a wrong one answers `UNMATCHED_DATA` (HTTP `401`) and counts toward the lockout. An account with no password cannot set one here (`PASSWORD_RESET_ERROR` too); it gets its first one through a password reset. Email and phone change only through `/user/verify-contact`, the device only by signing in from it, and payload fields listed in `USER_PROFILE_PAYLOAD_PROTECTED_FIELDS`, or left out of `USER_PROFILE_PAYLOAD_EDITABLE_FIELDS` when that is set, not at all. The payload keeps the record's `schema_shortname` and `content_type`: a request that changes or clears either is refused with `PROTECTED_FIELD`, and a record with none may take only `USER_PAYLOAD_SCHEMA`. The `payload` is checked against its schema only when the update changes it, so a request that sends none, or sends the stored one back, is not refused because the schema has since tightened; a user update through `/managed/request` is checked the same way.
 
 POST `/user/logout`
 
@@ -476,7 +476,7 @@ In a route that ends `{subpath}/{shortname}`, an entry at the root of a space is
 
 POST `/managed/request`
 
-Performs batch operations (create, update, delete, etc.). A `shortname` of `auto` has the server pick one. Update and patch answer with no records; the other request types return the records written. When any record fails, the others are still applied and the request answers `SOMETHING_WRONG` (430). Its `error.info[0]` lists the records that succeeded under the key `successfull` (spelled so), and those that failed under `failed`, each as its `record` (the shortname), `error_code` and `error` (the message). An entry update, move or delete that finds the entry changed since the request read and authorized it fails with `CONFLICT` (409) and writes nothing; read it again and resend.
+Performs batch operations (create, update, delete, etc.). A `shortname` of `auto` has the server pick one. Update and patch answer with no records; the other request types return the records written, an [append](/entity-lifecycle#adding-to-a-jsonl-or-csv-attachment-append) each attachment with its `appended`, `length` and `checksum`. When any record fails, the others are still applied and the request answers `SOMETHING_WRONG` (430). Its `error.info[0]` lists the records that succeeded under the key `successful`, and those that failed under `failed`, each as its `record` (the shortname), `error_code` and `error` (the message). An entry update, move or delete that finds the entry changed since the request read and authorized it fails with `CONFLICT` (409) and writes nothing; read it again and resend.
 
 A `payload` sent as a JSON string is read as the object it holds, before any check, so it is stored and judged like one; a string holding no object fails with `INVALID_DATA`. An update's `payload` on a user, role, group, permission or space is deep-merged into the stored one, as an entry's is (a `null` removes its key), and the result is checked against its schema before it is written.
 
@@ -666,8 +666,6 @@ POST `/managed/execute/{task_type}/{space}`
 
 Runs a **saved query** task. The only defined `task_type` is `query`: DMART loads a saved query entry by `shortname`, parses its `payload.body` as a `Query`, and executes it. `query_overrides` merge into the loaded query, and any `$param` placeholders inside the query's `search` string (e.g. `@status:$state`) are substituted from the overrides; unresolved `@field:$param` fragments are stripped before execution. A [saved SQL query](#sql-over-sqlite-datasets) runs here too.
 
-The misspelled legacy path `/managed/excute/{task_type}/{space}` is also mapped for client compatibility.
-
 ```json
 {
   "shortname": "open_tickets",
@@ -771,7 +769,7 @@ Describes one dataset, named and checked as in a query: `attributes.tables` list
 }
 ```
 
-It runs where saved queries run, `/managed/execute/query/{space}`, [`/public/excute/query/{space}`](#public-access-public) and `/managed/csv/{space}`, sent as `{"resource_type": "content", "subpath": "/queries", "shortname": "by_region", "attributes": {"region": "north"}}` or as `{"shortname", "subpath", "query_overrides"}`. The request's attributes fill the parameters over the body's `params`, and a numeric `limit` among them caps the rows. Every value is bound, so a caller, anonymous included, only fills in values: a value that reads like SQL is just text the query compares. It runs as its caller, who needs read access to the saved query and to every dataset it names, and answers as `/managed/data-asset/query` does. DMART needs no `sql_query` schema: a name with no schema in the space's `/schema` folder is saved unchecked, so a space adds one only to check its saved queries.
+It runs where saved queries run, `/managed/execute/query/{space}`, [`/public/execute/query/{space}`](#public-access-public) and `/managed/csv/{space}`, sent as `{"resource_type": "content", "subpath": "/queries", "shortname": "by_region", "attributes": {"region": "north"}}` or as `{"shortname", "subpath", "query_overrides"}`. The request's attributes fill the parameters over the body's `params`, and a numeric `limit` among them caps the rows. Every value is bound, so a caller, anonymous included, only fills in values: a value that reads like SQL is just text the query compares. It runs as its caller, who needs read access to the saved query and to every dataset it names, and answers as `/managed/data-asset/query` does. DMART needs no `sql_query` schema: a name with no schema in the space's `/schema` folder is saved unchecked, so a space adds one only to check its saved queries.
 
 ## Public Access `/public`
 
@@ -805,7 +803,7 @@ POST `/public/resource_with_payload`
 
 Anonymous variant of `/managed/resource_with_payload`. Like `/public/submit`, it writes only to `space.schema` pairs listed in `ALLOWED_SUBMIT_MODELS`: an entry must be content or a ticket, and its body is validated against the schema. Whatever it creates is inactive.
 
-POST `/public/excute/{task_type}/{space}`
+POST `/public/execute/{task_type}/{space}`
 
 Runs a saved query task (see `/managed/execute`) as the anonymous user, who only fills in the stored search's values:
 
@@ -1150,7 +1148,7 @@ Returns information about active WebSocket connections. Global admins only.
 
 ## Model Context Protocol `/mcp`
 
-DMART ships a built-in **MCP server** (Streamable HTTP transport, spec `2025-03-26`) so AI agents can query and mutate entries as tools. It is **off by default** — set `ENABLE_MCP=true` to expose it; otherwise `/mcp` and the OAuth 2.1 endpoints are unmapped and answer `INVALID_ROUTE` (HTTP 422). All requests are authenticated — the caller's JWT flows through to each tool handler. Sessions are tracked via the `Mcp-Session-Id` header. Pair it with the OAuth 2.1 Authorization Server for automatic client onboarding. Its sign-in form takes a password, then, for an account with a security key or an authenticator app, the key, the app's code or a recovery code, as the OpenID Connect form does, and offers [key-only sign-in](#key-only-sign-in). Accounts of type `admin` are refused, one with a key or an app after that step, since `/oauth/token` gives no admin a token; an integration signs in as a `bot` account.
+DMART ships a built-in **MCP server** (Streamable HTTP transport, spec `2025-03-26`) so AI agents can query and mutate entries as tools. It is **off by default** — set `ENABLE_MCP=true` to expose it; otherwise `/mcp` and the OAuth 2.1 endpoints are unmapped and answer `INVALID_ROUTE` (HTTP 404). All requests are authenticated — the caller's JWT flows through to each tool handler. Sessions are tracked via the `Mcp-Session-Id` header. Pair it with the OAuth 2.1 Authorization Server for automatic client onboarding. Its sign-in form takes a password, then, for an account with a security key or an authenticator app, the key, the app's code or a recovery code, as the OpenID Connect form does, and offers [key-only sign-in](#key-only-sign-in). Accounts of type `admin` are refused, one with a key or an app after that step, since `/oauth/token` gives no admin a token; an integration signs in as a `bot` account.
 
 - **Discovery.** A request to `/mcp` without a valid token answers `401` with `WWW-Authenticate: Bearer realm="dmart-mcp", resource_metadata="<base>/.well-known/oauth-protected-resource"`, which starts a client's OAuth discovery.
 - **`JWT_ISSUER`.** When it is an absolute `http(s)` URL, it is the base of the `/.well-known/oauth-*` and `/oauth/*` URLs; otherwise they are built from the request's host. Under a path prefix, set it to the public base URL (e.g. `https://host.example/dmart`). DMART then answers the discovery documents both at their bare names and where RFC 8414 and RFC 9728 put them for an issuer with a path, and where MCP clients look: `/.well-known/oauth-authorization-server/dmart`, and `/.well-known/oauth-protected-resource/dmart/mcp` (or `/dmart`). Any other path after the name is a 404. Every token carries it as `iss`, so changing it invalidates every token already issued.

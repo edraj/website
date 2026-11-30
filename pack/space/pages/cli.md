@@ -31,7 +31,11 @@ Creates or updates the database schema, on PostgreSQL or SQLite, without startin
 ```
 dmart migrate
 dmart migrate -q
+dmart migrate --drop-legacy --dry-run
+dmart migrate --drop-legacy
 ```
+
+`--drop-legacy` converts or drops, once, what a database made by an earlier release still holds: on PostgreSQL, VARCHAR columns in dmart's tables (converted to TEXT, without rewriting them), Python dmart's `otp` table and the `hstore` extension; on SQLite, an old `otp` table. `users.type` and `users.language` keep their ENUM types. Startup warns with `LEGACY_SCHEMA` while any of it is left. Run it after every node runs this release (an earlier one creates `hstore` again as it starts), and after a backup. A table another session holds is waited for ten seconds, then that step fails and the rest still run; run it again later. `--dry-run` lists the steps without running them.
 
 ### 3. seed
 
@@ -422,4 +426,15 @@ Removes an account's security keys, authenticator app, key-only sign-in and reco
 
 ```
 sudo dmart second-factor reset jdoe
+```
+
+### 26. index
+
+Adds, drops or lists an index for range searches on one payload field, `@payload.body.x:[low high]`, which otherwise read every row of the space. The index is on the space and the value the range compares, spelled as the server compiles the range, so one index serves that field in every space and folder. Numeric by default: rows where the field holds a JSON number. `--text` indexes its text instead, for ranges of strings such as ISO dates. The field is named as a search names it, with no array or wildcard step. On PostgreSQL it holds only the rows that have the field, and is built `CONCURRENTLY`: writes go on while it builds, which takes minutes on millions of rows. Every write of an entry then also updates it. It serves ranges only: write a one-sided limit as a range with a far bound (`[1700000000000 9999999999999]`), because `>` and `<` compile to a form no index serves. The indexes are named `dmart_ix_*`; `list` shows them, and one an interrupted build left invalid, which `add` drops and builds again.
+
+```
+dmart index add payload.body.created_at_epoch
+dmart index add payload.body.due_date --text
+dmart index list
+dmart index drop payload.body.created_at_epoch
 ```

@@ -152,7 +152,7 @@ A reopen is a transition like any other: `PUT /managed/progress-ticket/{space}/{
 
 - **A new ticket starts open,** whatever its initial state declares.
 - **Tickets already in a state** when it is marked `"is_open": false` keep the `is_open` they have until they next move; nothing rewrites them.
-- **The `workflow` schema** in `management` declares `is_open` on a state. So does the one catalog creates for a new space, which also allows `roles` and `resolution_required` on a transition and `resolutions` on a state. A space catalog set up earlier keeps its older schema, which refuses these keys: add them to that copy before using them there.
+- **The `workflow` schema** in `management` declares `is_open` on a state. So does the one catalog's admin settings add to the `applications` space when it has none, which also allows `roles` and `resolution_required` on a transition and `resolutions` on a state. A copy set up earlier keeps its older schema, which refuses these keys: add them to that copy before using them there.
 - **cxb's ticket form** offers a closed ticket's transitions to a user who may take one of them, above a note that the ticket is closed; anyone else sees it closed. Its choices are listed by action, so two transitions to the same state are told apart, and Submit waits for a choice, and for a resolution when the transition requires one. The form reads the workflow from the ticket's space, and from management's when the space has none of that name, while the server looks only in the ticket's space. cxb's workflow editor has a "Closed" checkbox per state and a "Resolution required" checkbox per transition, opens an `initial_state` written as a string, and its diagram ends a closed state's path.
 - **Catalog's reports page** shows a closed state that can be reopened as closed.
 
@@ -225,7 +225,7 @@ The rejections are explicit. A few representative errors (all returned as `statu
 
 ## Assigning: the `assign` Request
 
-Handing a ticket to a new owner or owner group is a first-class operation, distinct from a normal update. It goes through the standard `/managed/request` envelope with `request_type: "assign"` (one of the 7 request types) and is dispatched by `DispatchAssignAsync`:
+Handing a ticket to a new owner or owner group is a first-class operation, distinct from a normal update. It goes through the standard `/managed/request` envelope with `request_type: "assign"` (one of the 8 request types) and is dispatched by `DispatchAssignAsync`:
 
 ```http
 POST /managed/request

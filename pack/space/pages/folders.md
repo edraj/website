@@ -74,7 +74,7 @@ These control what the listing (the "index page") looks like: which columns appe
 | `icon_closed` | `string` | Icon for the folder when collapsed. |
 | `enable_pdf_schema_shortnames` | `string[]` | Entries using one of these schemas are meant to get a "download as PDF" icon. |
 
-Of these, the bundled admin UIs (cxb and catalog) act on `index_attributes` and `csv_columns`; the others are kept for any front end that reads them, and cxb's folder editor sets them all.
+Of these, the bundled admin UIs (cxb and catalog) act on `index_attributes` and `csv_columns`; the others are kept for any front end that reads them, and cxb's folder editor sets them all. Catalog's folder pages read `index_attributes` only for which of the folder's fields show as columns (see [Catalog folder pages](#catalog-folder-pages)).
 
 ## 5. Props — what may live here (server-enforced)
 
@@ -89,7 +89,7 @@ These four are not just UI hints — the **backend** enforces them on the folder
 
 ## 6. Props — action toggles
 
-Booleans meant to show or hide the corresponding buttons/affordances in an admin UI for this folder. They shape what an operator _can do_ from the listing. Both bundled UIs act on `allow_csv` and `allow_upload_csv`, showing their CSV buttons only when these are on; cxb's folder editor sets every toggle, but neither UI acts on the others, which are there for front ends that read them.
+Booleans meant to show or hide the corresponding buttons/affordances in an admin UI for this folder. They shape what an operator _can do_ from the listing. Both bundled UIs act on `allow_csv` and `allow_upload_csv`, showing their CSV buttons only when these are on. Catalog's folder pages also offer New item only with `allow_create`, and Edit only with `allow_update`. cxb's folder editor sets every toggle, but no bundled UI acts on the others, which are there for front ends that read them.
 
 | Property | Default | Effect |
 |---|---|---|
@@ -112,12 +112,12 @@ These decide _which_ entries the listing loads, in what order, and how it behave
 |---|---|---|
 | `query` | `{type, search, filter_types}` | `type` is `"subpath"` or `"search"`. When `type` and `search` are both set, cxb adds `search` (a [query string](/query-search)) to the folder's listing, together with whatever the operator types; the listing is still the folder's own. `filter_types` (resource types) is in the schema, but neither bundled UI reads it. |
 | `append_subpath` | `string` | A string meant to be appended to the query subpath; neither bundled UI reads it. |
-| `sort_by` | `string` | The field cxb first orders the listing by (e.g. `created_at`, `shortname`); without one, `shortname`. |
+| `sort_by` | `string` | The field cxb first orders the listing by (e.g. `created_at`, `shortname`); without one, `shortname`. Catalog's folder pages order every view but the feed by it too, until a reader sorts by a column or searches; without one, newest first. |
 | `sort_type` | `"ascending" \| "descending"` | The direction of that sort; without one, ascending. |
-| `filter` | `object[]` | Additional filter options meant for above the listing; neither bundled UI reads it. |
+| `filter` | `object[]` | Additional filter options meant for above the listing; no bundled UI shows them. Catalog keeps its own settings for the folder in one item of this list, `{"catalog_settings": {…}}` (see [Catalog folder pages](#catalog-folder-pages)), since `filter`'s items are the one place the schema leaves free, and leaves the other items as they are. |
 | `disable_filter` | `boolean` | Meant to hide the search/filter icon for this folder; neither bundled UI reads it. |
-| `expand_children` | `boolean` | Both bundled UIs then list the folder's whole subtree, not just the entries directly inside it. |
-| `stream` | `boolean` | Enables a folder-level **websocket watch**: both bundled UIs subscribe to the folder. cxb flags its Refresh button when an entry changes, and catalog reloads the listing when an entry is created, updated or deleted. Only subscribers who may read the changed record hear of it. |
+| `expand_children` | `boolean` | cxb and catalog's admin pages then list the folder's whole subtree, not just the entries directly inside it. Catalog's folder pages do not read it: their feed always lists the subtree, and their other views the folder's own entries, with its subfolders as links above them. |
+| `stream` | `boolean` | Enables a folder-level **websocket watch**: cxb and catalog's folder pages subscribe to the folder. cxb flags its Refresh button when an entry changes, and catalog reloads its feed view, not its other views, when an entry is created, updated or deleted. Only subscribers who may read the changed record hear of it. |
 
 ## 8. `index_attributes` in depth
 
@@ -138,24 +138,15 @@ This is the one required property and the heart of folder rendering. It is an or
 
 ### Fallback columns
 
-If a folder somehow has no usable index attributes, the admin UI falls back to a sensible default set so the listing is never blank. cxb shows shortname, resource type, schema, created and updated; catalog shows:
-
-```json
-[
-  { "key": "status",     "name": "Status" },
-  { "key": "created_at", "name": "Created At" },
-  { "key": "updated_at", "name": "Updated At" },
-  { "key": "author",     "name": "Author" }
-]
-```
+If a folder somehow has no usable index attributes, the admin UI falls back to a sensible default set so the listing is never blank. cxb shows shortname, resource type, schema, created and updated; catalog's admin pages show shortname, status (`is_active`), created and updated, and its folder pages each item's name, owner and last change.
 
 ### Editing columns live
 
-Operators don't hand-edit JSON. Catalog exposes a **column-settings modal** that adds, removes and edits `index_attributes` visually, then writes them back into `payload.body.index_attributes` via a folder `update` request; cxb's folder form edits them along with the folder's other display, sort and toggle props. The folder config is data you edit through the same CRUD API as everything else.
+Operators don't hand-edit JSON. Catalog's admin pages expose a **column-settings modal** that adds, removes and edits `index_attributes` visually, then writes them back into `payload.body.index_attributes` via a folder `update` request; its folder pages set them on their Fields page (see [Catalog folder pages](#catalog-folder-pages)); cxb's folder form edits them along with the folder's other display, sort and toggle props. The folder config is data you edit through the same CRUD API as everything else.
 
 ## 9. How the admin UI renders a folder
 
-Putting the props together, here is the pipeline the admin SPAs (CXB / Catalog) run when you open a folder:
+Putting the props together, here is the pipeline cxb and catalog's admin pages (`/cat/dashboard/admin/…`) run when you open a folder; catalog's folder pages work differently (see [Catalog folder pages](#catalog-folder-pages)):
 
 ```mermaid
 sequenceDiagram
@@ -182,7 +173,19 @@ sequenceDiagram
 
 5. **Toolbar**: in both, CSV download appears only if `allow_csv`, and CSV upload only if `allow_upload_csv`.
 
-6. **Create form**: driven by `content_schema_shortnames` — _zero_ schemas → a free-form entry; _one_ → that schema's form is auto-loaded and rendered; _many_ → the user picks which schema first. cxb's create dialog offers only the resource types and schemas the folder lists, when it lists any. Catalog's Create New Item offers the folder's own schemas with the first one picked, or, in a folder that lists none, every schema in the space with none picked. It always offers "No schema" too, since the server accepts an item without one; such an item can be given a body in JSON, Markdown, HTML or plain text. It creates content and tickets, as far as the folder's `content_resource_types` and the user's grants allow, a ticket with one of the folder's `workflow_shortnames` or else of the space's workflows; where it can create neither, the button does not show.
+6. **Create form**: driven by `content_schema_shortnames` — _zero_ schemas → a free-form entry; _one_ → that schema's form is auto-loaded and rendered; _many_ → the user picks which schema first. cxb's create dialog offers only the resource types and schemas the folder lists, when it lists any. Create New Item on catalog's admin pages offers the folder's own schemas with the first one picked, or, in a folder that lists none, every schema in the space with none picked. It always offers "No schema" too, since the server accepts an item without one; such an item can be given a body in JSON, Markdown, HTML or plain text. It creates content and tickets, as far as the folder's `content_resource_types` and the user's grants allow, a ticket with one of the folder's `workflow_shortnames` or else of the space's workflows; where it can create neither, the button does not show.
+
+### Catalog folder pages
+
+Catalog's folder pages, `/cat/catalogs/<space>/<folder>`, open a folder as a table, cards, a board, a calendar, a gallery, a graph or the feed. They keep what they need in the folder's body and its schema:
+
+- **Fields** are the properties of the schema named first in `content_schema_shortnames`, read from the `/schema` folder of the folder's own space. The schema gives each its type: a string `enum` is a choice, a `number` or `integer` a number, a string with `format` `date` or `date-time` a date, one with `maxLength` over 100 long text, and one with `x-dmart-field` `link` or `file` a link to another item or a file. Their order is the schema's `x-dmart-field-order`, their labels the properties' `title`. A folder whose schema the reader cannot read shows its `index_attributes` as plain columns.
+- **Columns:** a field shows in the table when `index_attributes` names it, under its label and in the schema's order; when `index_attributes` names none of them, every field but long text and those of no type above does. A meta key such as `shortname` or `created_at` that `index_attributes` names is left out here.
+- **Views:** the board groups by the last choice field, the calendar shows the first date field and is offered only when there is one, and the gallery shows the first file field. The choice fields are the filters.
+- **Settings** are one `catalog_settings` item in the folder's `filter` list: `opens_as`, the view the folder opens as (`table`, `cards`, `board`, `calendar`, `gallery`, `graph` or `feed`; without one, `table`), `no_filter`, the choice fields not offered as filters, and the folder's `icon` and `color`, names from catalog's own lists. A reader's own choice of view is kept in their browser, for that folder.
+- **The Fields page,** for whoever may update the folder and write its schema, edits the fields with a preview. It writes them into the schema, making `/schema/catalog_<folder path>` when the folder has none, and writes `index_attributes`, `content_schema_shortnames` (with that schema first) and the `catalog_settings` item into the folder, changing no other key. A folder that listed no schema then holds its children to that one: a child naming another schema is refused (see §10). It cannot edit a schema whose root uses `oneOf`, `anyOf`, `allOf` or `$ref`.
+- **New item** is a form of the schema's fields, shown while `allow_create` is on, `content_resource_types` allows `content` and the reader may create content. It makes a `content` entry with a shortname the server picks, the folder's schema, and a displayname taken from its first short text field in English, Arabic and Kurdish. In a folder with no fields, it opens the general entry form. Edit needs `allow_update` and the update grant.
+- **The space's own body** holds `catalog_settings` too: `is_catalog`, which New catalog sets, so the space's overview leaves out its all-items table, its link to the feed and New post; and its `icon` and `color`.
 
 ## 10. Content policy is enforced on the server
 
@@ -244,7 +247,7 @@ When a property is absent, the admin UI applies these defaults (a stored value o
 | `query` | `{ type: "", search: "", filter_types: [] }` |
 | `icon`, `icon_opened`, `icon_closed`, `shortname_title`, `sort_by`, `sort_type` | `""` |
 
-The empty `query.type` and `sort_type` are the forms' placeholders, not values a body may store: `folder_rendering` takes only `subpath` or `search` as `query.type` and `ascending` or `descending` as `sort_type`. When cxb and catalog save a folder, they leave out an empty `sort_type`, and a `query` with no type: dropped when it holds nothing, saved as a `search` when it has a search or filter types. They write none of the entry's own fields, such as `tags` or `is_active`, into the body.
+The empty `query.type` and `sort_type` are the forms' placeholders, not values a body may store: `folder_rendering` takes only `subpath` or `search` as `query.type` and `ascending` or `descending` as `sort_type`. When cxb and catalog's admin pages save a folder, they leave out an empty `sort_type`, and a `query` with no type: dropped when it holds nothing, saved as a `search` when it has a search or filter types. They write none of the entry's own fields, such as `tags` or `is_active`, into the body.
 
 ## 12. Worked examples (real seed folders)
 
