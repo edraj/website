@@ -61,6 +61,20 @@ await dmart.login_client_credentials(os.environ["DMART_CLIENT_ID"], os.environ["
 
 The token is kept like a login's, and a request made when less than min(30 s, half its lifetime) remains gets a new one first, so a long-running service needs nothing else. `resource=` asks for a [token for one service](/api-docs#tokens-for-one-service), and `token_url=` defaults to `/oidc/token` under the base URL. A refusal raises `DmartException` with the endpoint's OAuth error (`invalid_client: …`). Setting `auth_token`, a password login or `logout()` ends the renewal.
 
+Adding to a jsonl or csv attachment (pydmart 2.10.0)
+
+`append` adds lines to a jsonl attachment, or rows to a csv one, at its end, for whoever may update it ([`append`](/entity-lifecycle#adding-to-a-jsonl-or-csv-attachment-append), DMART 1.8.3 and later):
+
+```python
+from pydmart import ResourceType
+
+resp = await dmart.append("data", "/logs", "events", ResourceType.data_asset,
+                          lines=[{"at": "2026-11-30T10:00:00+03:00", "kind": "sign_in"}])
+print(resp.records[0].attributes["appended"])
+```
+
+It takes `lines` (JSON values, one per line) or `rows` (lists of cells, as many as the csv header has columns), and raises `ValueError` given both or neither. The answer's record carries `appended`, the file's new `length` in bytes and its `checksum`.
+
 [PyPI →](https://pypi.org/project/pydmart/)
 
 ## C# / .NET
@@ -293,6 +307,19 @@ await Dmart.loginClientCredentials(process.env.DMART_CLIENT_ID!, process.env.DMA
 
 The token is kept like a login's, and a call made when less than min(30 s, half its lifetime) remains gets a new one first. `{resource}` asks for a [token for one service](/api-docs#tokens-for-one-service), and `{tokenUrl}` defaults to `oidc/token` under the base URL. A refusal throws with the endpoint's OAuth error as its message (`invalid_client: …`) and its `status`. `setToken`, `clearToken`, a password login or `logout` ends the renewal.
 
+Adding to a jsonl or csv attachment (@edraj/tsdmart 5.13.0)
+
+`Dmart.append` adds lines to a jsonl attachment, or rows to a csv one, at its end, for whoever may update it ([`append`](/entity-lifecycle#adding-to-a-jsonl-or-csv-attachment-append), DMART 1.8.3 and later):
+
+```typescript
+import { Dmart, ResourceType } from "@edraj/tsdmart";
+
+const resp = await Dmart.append("data", "/reports", "sales", ResourceType.data_asset, { rows: [["north", 1200]] });
+console.log(resp.records[0].attributes.appended);
+```
+
+Its last argument is `{lines}` (JSON values, one per line) for jsonl or `{rows}` (arrays of cells, as many as the header has columns) for csv. The answer's record carries `appended`, the file's new `length` in bytes and its `checksum`.
+
 [NPM →](https://www.npmjs.com/package/@edraj/tsdmart)
 
 ## Dart / Flutter
@@ -340,5 +367,22 @@ if (error?.secondFactor?.wantsAppCode ?? false) {
 - **The step.** `Error.secondFactor` reads it from a `DmartErrorCode.otpNeeded` (115) or `secondFactorRequired` (116) answer: `factors` lists `passkey`, `totp`, `recovery` or `passkey_setup`. `LoginRequest.withSecondFactor` carries the answer with the same password: `webauthn`, `totp` or `recoveryCode`. A refused answer is `secondFactorInvalid` (117).
 - **Key-only sign-in,** for an account that turned it on: `Dmart.loginWithKeyAlone(shortname: 'alice')`, the key and its PIN with no password.
 - **The signed-in account's factors:** `getSecondFactors()`, `addSecurityKey(proof, name: …)`, `removeSecurityKey(id, proof)`, `newRecoveryCodes`, `setKeyOnly`, and an authenticator app's `totpBegin`, `totpConfirm` and `totpRemove`. The proof is `SecondFactorProof(password: …)`, or, once the account has a key, what `securityKeyProof(password: …)` returns after asking the key. The account's first key, or first app, comes with ten recovery codes, shown once.
+
+Adding to a jsonl or csv attachment (dmart 3.1.0)
+
+`Dmart.append` adds lines to a jsonl attachment, or rows to a csv one, at its end, for whoever may update it ([`append`](/entity-lifecycle#adding-to-a-jsonl-or-csv-attachment-append), DMART 1.8.3 and later):
+
+```dart
+final (attributes, error) = await Dmart.append(
+  spaceName: 'data',
+  subpath: '/logs',
+  shortname: 'events',
+  resourceType: ResourceType.dataAsset,
+  lines: [{'at': '2026-11-30T10:00:00+03:00', 'kind': 'sign_in'}],
+);
+print(attributes?['appended']);
+```
+
+It takes `lines` or `rows`, and throws `ArgumentError` given both or neither. It answers the record's attributes: `appended`, the file's new `length` in bytes and its `checksum`.
 
 [pub.dev →](https://pub.dev/packages/dmart)
