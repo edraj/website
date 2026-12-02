@@ -25,7 +25,8 @@ sudo apk upgrade dmart && sudo rc-service dmart restart
 ## Before restarting on 1.8.5
 
 - **No new settings and no schema change.**
-- **Catalog asks for a display name in folders it did not build.** In a folder whose schema has no `x-dmart-field-order`, New item and Edit have a display name, optional, in each of the site's languages, and the table starts with a Name column. An item with no display name is shown by its shortname there, no longer by its first short text field (see [Catalog folder pages](/folders#catalog-folder-pages)).
+- **Catalog's table shows the folder's own columns in folders it did not build.** In a folder whose schema has no `x-dmart-field-order`, the columns are the folder's `index_attributes` in their order, tags and values inside a field included, where they were the schema's fields; the name is a display-name column. New item and Edit there have a display name, optional, in each of the site's languages, and an item with none is shown by its shortname, no longer by its first short text field. Check how such folders look after the upgrade (see [Catalog folder pages](/folders#catalog-folder-pages)).
+- **An edit keeps an item's display name** in a folder whose items are named by a field, unless that field changed or the item has none. Editing any other field used to overwrite it.
 - **`dmart migrate --dry-run` without `--drop-legacy` is refused,** with exit status 1; it used to be ignored, and the migration ran. A script that calls it that way now fails.
 - **`dmart migrate --drop-legacy --dry-run` only lists the steps.** Up to 1.8.4 it first ran the whole migration and the lockout repair, as `dmart migrate` does, so don't run an older release's dry run against a database that release has not opened yet (see [migrate](/cli#2-migrate)).
 - **Rolling back to 1.8.4** needs nothing.
