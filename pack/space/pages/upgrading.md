@@ -22,11 +22,10 @@ sudo apk upgrade dmart && sudo rc-service dmart restart
 - **At its first start,** the new version runs schema initialization, the search-text fill and any one-time `query_policies` rewrite the release brings, and builds any index it adds, which on a large `entries` table takes a while. On PostgreSQL several nodes take turns at these; see [Running several nodes](/technical#running-several-nodes), which also covers rolling back.
 - **The repositories** carry the five most recent releases.
 
-## Before restarting on 1.8.4
+## Before restarting on 1.8.5
 
 - **No new settings and no schema change.**
-- **Catalog pages leave the request log,** as cxb's already did. They were logged as 404 though served with 200, so a 404 count or alert that took in `/cat/...` pages drops. A file missing under `/cat` or `/cxb`, a stale script say, is now logged with its 404 (see [Logging](/settings#logging)).
-- **Catalog calls items by their displayname in folders it did not build.** In a folder whose schema has no `x-dmart-field-order`, one written before or outside catalog's Fields page, it called each item by its first short text field, which could be any of them, and saving an item there wrote that value over its displayname. It now shows the displayname, and saving leaves it as it is. A displayname that an earlier save overwrote stays as it is; set it again where it matters (see [Catalog folder pages](/folders#catalog-folder-pages)).
-- **On PostgreSQL, `dmart migrate --drop-legacy` now finishes on a database carried over from Python dmart.** It failed there to convert the columns Python dmart's materialized views `mv_user_roles` and `mv_role_permissions` read, and `LEGACY_SCHEMA` kept warning; it now drops the views first. Where it has not finished, run it once every node runs 1.8.4: back up, stop dmart on every node, run it (`--dry-run` lists the steps first), and start the nodes again (see [migrate](/cli#2-migrate)).
-- **Look for `ALLOWED_SUBMIT_MODELS:` warnings after the restart.** Each names a pair that allows nothing, such as one kept after its space was renamed, under which every form was refused with a 400, or one whose schema the space does not hold (see [Registration, OTP & Profiles](/settings#registration-otp--profiles)).
-- **Rolling back to 1.8.3** needs nothing.
+- **Catalog asks for a display name in folders it did not build.** In a folder whose schema has no `x-dmart-field-order`, New item and Edit have a display name, optional, in each of the site's languages, and the table starts with a Name column. An item with no display name is shown by its shortname there, no longer by its first short text field (see [Catalog folder pages](/folders#catalog-folder-pages)).
+- **`dmart migrate --dry-run` without `--drop-legacy` is refused,** with exit status 1; it used to be ignored, and the migration ran. A script that calls it that way now fails.
+- **`dmart migrate --drop-legacy --dry-run` only lists the steps.** Up to 1.8.4 it first ran the whole migration and the lockout repair, as `dmart migrate` does, so don't run an older release's dry run against a database that release has not opened yet (see [migrate](/cli#2-migrate)).
+- **Rolling back to 1.8.4** needs nothing.
