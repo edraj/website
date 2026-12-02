@@ -158,6 +158,8 @@ Append `[]` to a path segment to iterate over a JSONB array. Two shapes:
 
 On PostgreSQL, internally: `EXISTS (SELECT 1 FROM jsonb_array_elements_text(payload->'body'->'tags') AS e WHERE e = $1)` — guarded by `jsonb_typeof(...) = 'array'`.
 
+Negated, it matches where no element passes: `-@payload.body.tags[]:archived` where no element equals `archived`, and `-@payload.body.scores[]:>5` where no element is above 5. Under `-@` a `!` on the value is dropped, so `-@arr[]:!v` means the same as `-@arr[]:v`.
+
 ### Object-array element match (with sub-path)
 
 `@payload.body.arr[].x:value` — `arr` is an array of objects; the predicate matches if **any** element's `x` equals `value`, or is itself an array holding `value`. (Comparisons and ranges test `x` as one value.)
