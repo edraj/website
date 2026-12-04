@@ -410,6 +410,7 @@ DMART can serve its users as a read-only LDAP directory, keep a replica of anoth
 | `LDAP_TRUSTED_PEERS` | Addresses of the deployment's own directory clients: exempt from the failed-bind limit, and may bind over cleartext | `"127.0.0.0/8,::1"` |
 | `LDAP_BASE_DN` | Base of the tree: users under `ou=people`, groups under `ou=groups` | `"dc=dmart"` |
 | `LDAP_SERVICE_ACCOUNTS` | Bot users that may bind as `cn=<name>,ou=services` and read the whole directory | `""` |
+| `LDAP_SSH_READERS` | Bot users that servers read people's SSH keys as, comma-separated `name:service:addresses`, the addresses or CIDR ranges joined by `\|`. Each sees only the active users its service is granted (see [SSH keys for git and servers](#ssh-keys-for-git-and-servers)). An entry that does not read, a name also in `LDAP_SERVICE_ACCOUNTS`, or a service `USER_SERVICES` does not list stops startup. | `""` |
 | `LDAP_EXTRA_USER_OBJECT_CLASSES` | `objectClass` values added to every user entry | `""` |
 | `LDAP_SIZE_LIMIT` / `LDAP_MAX_SCAN` | Most entries an unpaged search returns / most rows a search on an unindexed attribute examines | `500` / `100000` |
 | `USER_SERVICES` | Services a user can be granted (e.g. `mail,matrix`). Empty accepts any lowercase name. | `""` |
@@ -431,8 +432,8 @@ A user's `mailbox`, `mail_aliases` and `services` are described under [Mailbox, 
 #### The LDAP face
 
 - **Read-only.** Every write, and the Password Modify operation, is refused with `unwillingToPerform`; users change through DMART. Only LDAPv3 simple binds are accepted, not SASL.
-- **The tree.** Users are `uid=<shortname>,ou=people,<base>`, matched whatever the case. Groups are `cn=<group>,ou=groups,<base>` (`groupOfNames`). Service accounts bind as `cn=<name>,ou=services,<base>`. A user entry carries `cn`, `sn`, `givenName`, `displayName`, `mail`, `mailAlias`, `mobile`, `authorizedService`, `entryUUID` and `memberOf`, among others.
-- **Who reads what.** An anonymous bind reads only the root DSE and the schema. A user bound with their password reads their own entry. Only the `LDAP_SERVICE_ACCOUNTS`, which must be bots binding from `LDAP_TRUSTED_PEERS`, read the whole directory.
+- **The tree.** Users are `uid=<shortname>,ou=people,<base>`, matched whatever the case. Groups are `cn=<group>,ou=groups,<base>` (`groupOfNames`). Service accounts bind as `cn=<name>,ou=services,<base>`. A user entry carries `cn`, `sn`, `givenName`, `displayName`, `mail`, `mailAlias`, `mobile`, `authorizedService`, `isActive`, `entryUUID`, `memberOf` and the SSH keys, among others. A deactivated account's entry is still there, with `isActive: FALSE` and no keys; only a deleted account's is gone, so a client that must not see it filters on `(isActive=TRUE)`.
+- **Who reads what.** An anonymous bind reads only the root DSE and the schema. A user bound with their password reads their own entry. Only the `LDAP_SERVICE_ACCOUNTS`, which must be bots binding from `LDAP_TRUSTED_PEERS`, read the whole directory. An `LDAP_SSH_READERS` bot reads the people its service is granted, and no more ([below](#ssh-keys-for-git-and-servers)).
 - **TLS.** Once a certificate is set, a password bind over a connection still in cleartext gets `confidentialityRequired` (13), except from the trusted peers.
 - **Connections.** At most 32 are open from one address outside the trusted peers, and 512 in all. One that has not bound idles out after 30 seconds, and a bound one after 15 minutes. A connection bound with a password is checked again every 5 minutes, and drops to anonymous after a password change or reset, the end of the account's sessions, or its deactivation, so a long-lived client must be ready to bind again.
 - **Failed binds.** An address outside the trusted peers gets `AUTH_RATE_LIMIT_PER_MINUTE` failed binds a minute. While binds still being checked hold all of those that remain, a new bind waits up to 10 seconds. Once the minute's failures are spent, every bind gets `busy` (51) until the minute ends. A failed bind counts toward the account's [lockout](/access-control#lockout), except one that repeats one of the account's last two wrong passwords within the hour, which is how a device with a stale saved password looks.
@@ -444,6 +445,55 @@ A user's `mailbox`, `mail_aliases` and `services` are described under [Mailbox, 
 - **Once its copy is older than `DIRECTORY_REPLICA_MAX_STALENESS_HOURS`**, binds answer `unavailable`, and lookups keep working.
 - **Lockout counters stay local** to the replica, and a bind there does not upgrade an imported `{SSHA}` hash. The primary upgrades it at the owner's next sign-in on the primary, and the replica picks that up.
 - **Users edited on the replica** are overwritten from the primary. Keep the replica's own HTTP API on loopback.
+
+#### SSH keys for git and servers
+
+Users keep their SSH public keys in DMART (see [SSH Keys](/api-docs#ssh-keys)), and git and servers read them here, so an account switched off has none anywhere.
+
+| Attribute | Holds |
+|---|---|
+| `gitSshPublicKey` | The keys for git |
+| `sshPublicKey` | The keys for servers, with the `ldapPublicKey` class (OpenSSH-LPK), on an entry that has one |
+
+- **Servers read `sshPublicKey`** unless told otherwise, so it holds only the keys meant for them. A Gitea pointed at it would lack keys; a server pointed at `gitSshPublicKey` would let people in on keys they never meant for it.
+- **An inactive account's entry has neither,** and an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others) never has `sshPublicKey`, since sshd asks for the keys of whatever name signs in.
+- **Gitea** binds as an `LDAP_SERVICE_ACCOUNTS` account, with the user filter `(&(objectClass=dmartUser)(isActive=TRUE)(authorizedService=gitea)(uid=%s))` and "Public SSH Key Attribute" `gitSshPublicKey`.
+- **A replica** carries the keys, a poll behind its primary. Upgrade every replica before a client reads keys from it: an older one serves none, and Gitea removes the keys its source stops naming.
+
+**Servers.** Who may sign in where is a service, granted like any other (`USER_SERVICE_GRANTERS`): one for a group of servers, or for one server. Each has a bot in `LDAP_SSH_READERS` that its servers bind as:
+
+```bash
+LDAP_SSH_READERS="ssh_web:ssh-web:10.20.1.0/24|10.20.2.0/24, ssh_db1:ssh-db1:10.20.1.15"
+```
+
+- **It binds** as `cn=<name>,ou=services,<base>`, only from its addresses, and over StartTLS or LDAPS unless it is one of `LDAP_TRUSTED_PEERS`. It must be a bot, and is not listed under `ou=people`.
+- **It sees only the active people its service is granted,** each as `uid`, `isActive`, the service and their keys for servers: no email or phone, nobody else and no group. A filter is judged against that entry alone, so one on any other attribute finds nobody.
+- **DMART sees the address a connection comes from,** so servers behind one gateway share it, and only their passwords tell them apart. Don't put an `LDAP_SERVICE_ACCOUNTS` account on a server for this: it reads the whole directory.
+
+On each server, sshd asks a program for the keys of the name signing in. The Linux account must exist already; DMART says only which keys open it.
+
+```
+AuthorizedKeysCommand /usr/local/bin/dmart-ssh-keys %u
+AuthorizedKeysCommandUser dmart_keys
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+```
+
+```bash
+#!/bin/sh
+# /usr/local/bin/dmart-ssh-keys, owned by root, mode 755
+name=$1
+case $name in '' | *[!a-z0-9_]*) exit 0 ;; esac
+[ "$(id -u "$name" 2>/dev/null || echo 0)" -ge 1000 ] || exit 0
+ldapsearch -x -LLL -o ldif-wrap=no -o nettimeout=5 -H ldaps://ldap.example.org \
+  -D "cn=ssh_web,ou=services,dc=example" -y /etc/dmart-ssh-keys.secret -b "ou=people,dc=example" \
+  "(&(uid=$name)(isActive=TRUE)(authorizedService=ssh-web))" sshPublicKey |
+  sed -n 's/^sshPublicKey: //p'
+```
+
+- **The script** passes on only a name no filter can misread, and never a system account's (a uid under 1000).
+- **The password file** belongs to `dmart_keys`, mode 600, with no newline at its end (`printf %s`).
+- **`AuthorizedKeysFile` moves out of home folders,** to files root keeps. sshd takes a key from either place, so one left in `~/.ssh/authorized_keys` would go on working after DMART takes the account's keys away. Keep one key there for emergencies, for when no directory answers.
+- Taking a key away ends no session that is already open.
 
 #### OpenID Connect clients
 

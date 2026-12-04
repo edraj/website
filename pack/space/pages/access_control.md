@@ -454,6 +454,7 @@ Lets its holder write reviews whose status is `draft` or `submitted`, never `app
 - **Only what the request writes is checked.** A create or update that leaves `payload.body.status` out passes. A field an update deletes, such as one under a body sent as `[]`, is checked as `null`, so it passes only when the list holds `null`.
 - **A field inside an array's objects binds every element.** For `payload.body.items: [{"name": "a", "price": 5}, …]`, the key `payload.body.items.price` is each item's price: `allowed_fields_values` needs an allowed value in every element that has the field (an element without it is not limited), and `restricted_fields` refuses a write that sets it in any element. An array inside an array is read through. An update writes an array whole, so sending it back writes every element's fields again, and dropping a field from every element, or sending `[]`, deletes the stored ones: under `restricted_fields: ["payload.body.items.price"]`, an update that names `items` at all is refused while any item, stored or sent, has a price.
 - Like `restricted_fields`, this applies to `create` and `update` only.
+- **No permission hides a field from a read.** `restricted_fields` and `allowed_fields_values` are not consulted on one, `filter_fields_values` chooses rows, each returned whole, and a query's `exclude_fields` is ignored. A field some readers must not have belongs in a record they cannot read.
 
 ## Managing User Accounts
 
@@ -605,6 +606,7 @@ An account's history (a [`history`](/query-search#history) query under `manageme
 - **A password reset by code**, by the account: `password`, masked, with the verified flag and `force_password_change` it changed.
 - **`dmart mark-verified`**, by `dmart`: the flag it set.
 - **A reset of an account's keys:** `passkeys`, from the number of keys it removed to `0`. By the global admin who made it with `POST /user/passkeys/reset`, or by `dmart` for `dmart second-factor reset`.
+- **A change to its [SSH keys](/api-docs#ssh-keys)** through `/user/ssh-keys`, by the account: `ssh_public_keys`, each key named by its fingerprint and uses, as in a manager's edit that removes some.
 - **An import that overwrites the account** (`dmart import`, `/managed/import`, a pack install), by the account that ran it, `dmart` for the commands run on the host: what it changed. Roles, groups and permissions get the same row (see [History & alterations](/data-model#8-history--alterations)).
 
 No row holds a code or a password. [`prune-login-histories`](/cli#23-prune-login-histories) removes old rows that record only a sign-in, and keeps one that trusted a device or verified an address.

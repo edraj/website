@@ -377,7 +377,7 @@ A provider sign-in only finds an existing account, by the provider's id or a ver
 
 ### Security Keys and Passkeys
 
-A security key (a YubiKey, say) or a passkey (kept on a phone or a laptop) is an account's second factor, with its password. The browser signs for the site it shows, so a look-alike site's page gets nothing it can use. Nothing changes for an account until it adds one, on cxb's profile page or through the routes below.
+A security key (a YubiKey, say) or a passkey (kept on a phone or a laptop) is an account's second factor, with its password. The browser signs for the site it shows, so a look-alike site's page gets nothing it can use. Nothing changes for an account until it adds one, on cxb's or catalog's profile page or through the routes below.
 
 - **Who may add one.** Any account but a bot; with `PASSKEYS_FOR=admins`, only accounts of type `admin` (see [Settings](/settings#security-keys-and-authenticator-apps)).
 - **Where.** Only on a domain name over HTTPS, or `http://localhost`. A key belongs to the host of `APP_URL`, and on the OpenID Connect and MCP sign-in pages to the host of `OIDC_ISSUER`, unless `WEBAUTHN_RP_ID` names a parent domain the two share. Without such an address, adding a key answers `NOT_ALLOWED`.
@@ -406,13 +406,15 @@ On the sign-in pages, the second page carries the username and a challenge the p
 
 - the account's `password`, which counts toward the [lockout](/access-control#lockout) as a sign-in's does;
 - once it has a key here, that key's answer to a `proof` challenge, as `webauthn`;
-- with an authenticator app and no key, a code from the app, as `totp`; a wrong one counts as a failed sign-in.
+- with an authenticator app and no key here, a code from the app, as `totp`; a wrong one counts as a failed sign-in.
 
-An account that signs in with its [key alone](#key-only-sign-in) proves a change with the key's answer alone.
+An account that signs in with its [key alone](#key-only-sign-in) proves a change with the key's answer alone. A key of another domain is never asked for, so an account whose keys are all of another domain proves a change with its password, and its app's code when it has one; `proof_key` says which.
+
+**A second key** takes two prompts on the profile pages: the key the account has confirms, then the page waits for Continue, so the keys can be swapped before the new one is made. A prompt that is cancelled or times out opens again with Continue. The new key's options last five minutes, and with less than a minute of them left, the page asks to start again.
 
 | Route | What it does |
 |---|---|
-| GET `/user/passkeys` | The account's keys (`id`, `name`, `domain`, `created_at`, `last_used_at`), `recovery_codes_left`, whether it may add a key (`may_add`) or an app (`totp_may_add`), whether it has an app (`totp`, `totp_added_at`), and `key_only`. |
+| GET `/user/passkeys` | The account's keys (`id`, `name`, `domain`, `created_at`, `last_used_at`), whether a change's proof takes a key's answer (`proof_key`: the account has a key of this domain), `recovery_codes_left`, whether it may add a key (`may_add`) or an app (`totp_may_add`), whether it has an app (`totp`, `totp_added_at`), and `key_only`. |
 | POST `/user/passkeys/proof-options` | A `proof` challenge for the account's keys here: `challenge_id` and `options`. |
 | POST `/user/passkeys/register-options` | Body: the proof. `challenge_id` and `options` for `navigator.credentials.create`, for five minutes. `?kind=security-key` asks the browser for a security key, and `?kind=passkey` for one kept on this device or on a phone; with no `kind` the browser chooses, and Chrome saves to its password manager. |
 | POST `/user/passkeys/register` | Body: `webauthn` and a `name` (up to 60 characters; "Security key" when left out). Adds the key. The account's first second factor, key or app, comes with ten new recovery codes, shown this once; a first key added beside an app keeps the app's codes. |
@@ -467,6 +469,25 @@ GET `/.well-known/apple-app-site-association`
 For iOS: the apps under `webcredentials`.
 
 Each answers `404` while no app is listed. The phone reads them from `https://<the key's domain>/.well-known/`, so a proxy in front of DMART must pass that path through, and with `WEBAUTHN_RP_ID` set to a parent domain, that domain has to serve them. The app then signs in as cxb does: the challenge from `/user/login` (or `/user/passkeys/login-options`), the platform's passkey API (Credential Manager on Android, AuthenticationServices on iOS), and the answer back to `/user/login`. An Android app's answer names its signing key as its origin, which DMART accepts for the apps listed.
+
+### SSH Keys
+
+A user keeps their SSH public keys in DMART, for git and for servers, which read them over [LDAP](/settings#ssh-keys-for-git-and-servers). They sign nobody in to DMART. The owner manages them on cxb's or catalog's profile page, or through the routes below.
+
+- **A key** is one line as a `.pub` file holds it: `ssh-ed25519`, `ecdsa-sha2-nistp256`, `-nistp384` or `-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`, or `ssh-rsa` of 3072 to 16384 bits. A private key, options before the key, a certificate, or more than one line is refused (`INVALID_DATA`). DMART keeps the type and the key alone as `key`, without the comment, with its `fingerprint` (`SHA256:…`, as `ssh-keygen -l` and sshd's log print it), a `name` (up to 60 characters; else the line's comment, else the key's type), its `uses` and `added_at`.
+- **`uses`** is `git`, `servers` or both, and `git` alone when left out. A key for git opens no server, and the other way round.
+- **At most 20** to an account, and **one account holds a key:** a key another account has is refused, and is free again once removed or its account deleted.
+- **A key that opens servers takes a second factor.** An account with no security key here and no authenticator app cannot add one or turn `servers` on (`NOT_ALLOWED`), nor can an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others).
+- **Every change carries the proof** a key's change does ([above](#security-keys-and-passkeys)): the password, with the key's answer or the app's code once the account has one.
+
+| Route | What it does |
+|---|---|
+| GET `/user/ssh-keys` | The account's keys (`ssh_public_keys`), the most it may hold (`max`), what a change's proof takes besides the password (`proof_key`, `proof_totp`), `key_only`, and whether it may have a key that opens servers (`may_open_servers`). |
+| POST `/user/ssh-keys/add` | Body: `key`, an optional `name` and `uses`, and the proof. |
+| POST `/user/ssh-keys/update` | Body: `fingerprint`, the `name` or `uses` to change, and the proof. |
+| POST `/user/ssh-keys/remove` | Body: `fingerprint` and the proof. |
+
+A user record lists its keys as `ssh_public_keys`; posted back in an update, they change nothing. A manager who may update the user removes keys with `"remove_ssh_keys": ["SHA256:…"]`, or `["all"]`, in its attributes through `/managed/request`, and adds none. An unknown fingerprint is `OBJECT_NOT_FOUND`, and nobody removes their own keys that way. Each change is on the account's [history](/access-control#an-accounts-history).
 
 ## Managed Content `/managed`
 

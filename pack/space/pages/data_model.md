@@ -194,7 +194,7 @@ Selected resource types add their own fields on top of Meta:
 
 | Type | Adds |
 |---|---|
-| `user` | `password` (hashed, never serialized), `type` (`web`, `mobile`, `bot`, `admin`), `language`, `roles`, `groups`, `email`, `msisdn`, OAuth ids, `locked_to_device`, verification & login state, and the hosted `mailbox`, `mail_aliases` and `services`. |
+| `user` | `password` (hashed, never serialized), `type` (`web`, `mobile`, `bot`, `admin`), `language`, `roles`, `groups`, `email`, `msisdn`, OAuth ids, `locked_to_device`, verification & login state, the hosted `mailbox`, `mail_aliases` and `services`, and `ssh_public_keys`. |
 | `role` | `permissions` — list of permission shortnames. |
 | `permission` | `subpaths`, `resource_types`, `actions`, `conditions`, `restricted_fields`, `allowed_fields_values`, `filter_fields_values` (a row filter: a search the records must match). |
 | `ticket` | `state`, `is_open`, `workflow_shortname`, `reporter`, `resolution_reason`, and `collaborators`: a map of names to user shortnames that any entry may carry, to which locking a ticket adds `processed_by`, the user who locked it. It grants no access of its own. |
