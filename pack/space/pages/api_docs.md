@@ -474,10 +474,11 @@ Each answers `404` while no app is listed. The phone reads them from `https://<t
 
 A user keeps their SSH public keys in DMART, for git and for servers, which read them over [LDAP](/settings#ssh-keys-for-git-and-servers). They sign nobody in to DMART. The owner manages them on cxb's or catalog's profile page, or through the routes below.
 
-- **A key** is one line as a `.pub` file holds it: `ssh-ed25519`, `ecdsa-sha2-nistp256`, `-nistp384` or `-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`, or `ssh-rsa` of 3072 to 16384 bits. A private key, options before the key, a certificate, or more than one line is refused (`INVALID_DATA`). DMART keeps the type and the key alone as `key`, without the comment, with its `fingerprint` (`SHA256:…`, as `ssh-keygen -l` and sshd's log print it), a `name` (up to 60 characters; else the line's comment, else the key's type), its `uses` and `added_at`.
+- **A key** is one line as a `.pub` file holds it: `ssh-ed25519`, `ecdsa-sha2-nistp256`, `-nistp384` or `-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`, or `ssh-rsa` of 3072 to 16384 bits. A private key, options before the key, a certificate, more than one line, or a second key on the line is refused (`INVALID_DATA`). DMART keeps the type and the key alone as `key`, without the comment, with its `fingerprint` (`SHA256:…`, as `ssh-keygen -l` and sshd's log print it), a `name` (up to 60 characters; else the line's comment, else the key's type), its `uses` and `added_at`.
 - **`uses`** is `git`, `servers` or both, and `git` alone when left out. A key for git opens no server, and the other way round.
 - **At most 20** to an account, and **one account holds a key:** a key another account has is refused, and is free again once removed or its account deleted.
 - **A key that opens servers takes a second factor.** An account with no security key here and no authenticator app cannot add one or turn `servers` on (`NOT_ALLOWED`), nor can an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others).
+- **An admin account takes no keys:** adding one is refused (`NOT_ALLOWED`; a person adds theirs to their own account), its `may_open_servers` is false, and LDAP serves none of an admin account's keys.
 - **Every change carries the proof** a key's change does ([above](#security-keys-and-passkeys)): the password, with the key's answer or the app's code once the account has one.
 
 | Route | What it does |

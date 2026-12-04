@@ -606,7 +606,7 @@ An account's history (a [`history`](/query-search#history) query under `manageme
 - **A password reset by code**, by the account: `password`, masked, with the verified flag and `force_password_change` it changed.
 - **`dmart mark-verified`**, by `dmart`: the flag it set.
 - **A reset of an account's keys:** `passkeys`, from the number of keys it removed to `0`. By the global admin who made it with `POST /user/passkeys/reset`, or by `dmart` for `dmart second-factor reset`.
-- **A change to its [SSH keys](/api-docs#ssh-keys)** through `/user/ssh-keys`, by the account: `ssh_public_keys`, each key named by its fingerprint and uses, as in a manager's edit that removes some.
+- **A change to its [SSH keys](/api-docs#ssh-keys)** through `/user/ssh-keys`, by the account: `ssh_public_keys`, each key named by its fingerprint, name and uses (`SHA256:… "laptop" (git)`), so a rename shows too, as in a manager's edit that removes some.
 - **An import that overwrites the account** (`dmart import`, `/managed/import`, a pack install), by the account that ran it, `dmart` for the commands run on the host: what it changed. Roles, groups and permissions get the same row (see [History & alterations](/data-model#8-history--alterations)).
 
 No row holds a code or a password. [`prune-login-histories`](/cli#23-prune-login-histories) removes old rows that record only a sign-in, and keeps one that trusted a device or verified an address.

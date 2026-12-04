@@ -456,7 +456,7 @@ Users keep their SSH public keys in DMART (see [SSH Keys](/api-docs#ssh-keys)), 
 | `sshPublicKey` | The keys for servers, with the `ldapPublicKey` class (OpenSSH-LPK), on an entry that has one |
 
 - **Servers read `sshPublicKey`** unless told otherwise, so it holds only the keys meant for them. A Gitea pointed at it would lack keys; a server pointed at `gitSshPublicKey` would let people in on keys they never meant for it.
-- **An inactive account's entry has neither,** and an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others) never has `sshPublicKey`, since sshd asks for the keys of whatever name signs in.
+- **An inactive account's entry has neither, nor does an admin account's,** and an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others) never has `sshPublicKey`, since sshd asks for the keys of whatever name signs in.
 - **Gitea** binds as an `LDAP_SERVICE_ACCOUNTS` account, with the user filter `(&(objectClass=dmartUser)(isActive=TRUE)(authorizedService=gitea)(uid=%s))` and "Public SSH Key Attribute" `gitSshPublicKey`.
 - **A replica** carries the keys, a poll behind its primary. Upgrade every replica before a client reads keys from it: an older one serves none, and Gitea removes the keys its source stops naming.
 
@@ -467,7 +467,7 @@ LDAP_SSH_READERS="ssh_web:ssh-web:10.20.1.0/24|10.20.2.0/24, ssh_db1:ssh-db1:10.
 ```
 
 - **It binds** as `cn=<name>,ou=services,<base>`, only from its addresses, and over StartTLS or LDAPS unless it is one of `LDAP_TRUSTED_PEERS`. It must be a bot, and is not listed under `ou=people`.
-- **It sees only the active people its service is granted,** each as `uid`, `isActive`, the service and their keys for servers: no email or phone, nobody else and no group. A filter is judged against that entry alone, so one on any other attribute finds nobody.
+- **It sees only the active people its service is granted,** admin accounts aside, each as `uid`, `isActive`, the service and their keys for servers: no email or phone, nobody else and no group. A filter is judged against that entry alone, so one on any other attribute finds nobody.
 - **DMART sees the address a connection comes from,** so servers behind one gateway share it, and only their passwords tell them apart. Don't put an `LDAP_SERVICE_ACCOUNTS` account on a server for this: it reads the whole directory.
 
 On each server, sshd asks a program for the keys of the name signing in. The Linux account must exist already; DMART says only which keys open it.
