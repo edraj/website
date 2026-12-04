@@ -265,9 +265,11 @@ Moves an LDAP directory (`slapcat` output) into DMART's users. A dry run by defa
 
 - **Names:** a person's `uid` (a service's `cn`) must be a valid shortname and meet the `username` rule of `regex.json` when one is set. An entry whose name fails is skipped, with a note.
 
+- **SSH keys:** a person's `sshPublicKey` and `gitSshPublicKey` values become [keys](/api-docs#ssh-keys) for git alone; their owner turns servers on from their profile. A value that is not a key DMART accepts, a key an earlier entry has, and any past 20 are left out, with a note; a key left out past an account's 20 stays free for a later entry that has it. An account whose keys include one another account holds gets none of them, and with `--update` a deleted account gets none either. The run reports each and exits with code 2.
+
 - `--apply`: write.
 
-- `--update`: also update accounts that already exist: their directory fields and password. An existing account keeps its uuid.
+- `--update`: also update accounts that already exist: their directory fields and password, and their SSH keys when the entry has any, where a key the account had keeps its name and uses. An existing account keeps its uuid.
 
 ```
 dmart import-ldif directory.ldif
