@@ -478,7 +478,6 @@ A user keeps their SSH public keys in DMART, for git and for servers, which read
 - **`uses`** is `git`, `servers` or both, and `git` alone when left out. A key for git opens no server, and the other way round.
 - **At most 20** to an account, and **one account holds a key:** a key another account has is refused, and is free again once removed or its account deleted.
 - **A key that opens servers takes a second factor.** An account with no security key here and no authenticator app cannot add one or turn `servers` on (`NOT_ALLOWED`), nor can an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others).
-- **An admin account takes no keys:** adding one is refused (`NOT_ALLOWED`; a person adds theirs to their own account), its `may_open_servers` is false, and LDAP serves none of an admin account's keys.
 - **Every change carries the proof** a key's change does ([above](#security-keys-and-passkeys)): the password, with the key's answer or the app's code once the account has one.
 
 | Route | What it does |
