@@ -26,4 +26,4 @@ sudo apk upgrade dmart && sudo rc-service dmart restart
 
 - **A column and a table are added at the first start,** `users.ssh_public_keys` and `user_ssh_keys`, for users' [SSH keys](/api-docs#ssh-keys). No setting has to change.
 - **Upgrade every directory replica before Gitea or a server reads SSH keys from it:** an older one serves none, and Gitea removes the keys its source stops naming (see [SSH keys for git and servers](/settings#ssh-keys-for-git-and-servers)).
-- **Rolling back to 1.8.5:** take `LDAP_SSH_READERS` out of `config.env` first, since 1.8.5 refuses a setting it does not know. The column and the table stay, and 1.8.5 leaves them alone; an account it deletes or renames takes its keys with it.
+- **Rolling back to 1.8.5:** take `LDAP_SSH_READERS` out of `config.env` first, since 1.8.5 refuses a setting it does not know. The column and the table stay, and 1.8.5 leaves them alone. An account renamed under 1.8.5 takes its keys along, but one deleted under it keeps them reserved: back on 1.8.6, nobody else can add those keys, though they open nothing, as LDAP serves no deleted account.
