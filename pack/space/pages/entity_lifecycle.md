@@ -89,9 +89,9 @@ The primary endpoint for CRUD operations is `POST /managed/request`. It accepts 
 - **`owner_group_shortname`** may name only a group the creator belongs to; any other needs `assign` at the record's address, or the create is refused with `NOT_ALLOWED`. A group that does not exist is refused with `OBJECT_NOT_FOUND`.
 - **`collaborators`** keeps only string values.
 - **`is_active`** is `true` unless the request sets it to `false`. On an attachment, and on an update of an attachment, space, role, group or permission, an `is_active` that is not a JSON boolean is refused (`INVALID_DATA`).
-- **`uuid`**, when the request gives one, must be a UUID, or the request is refused (`INVALID_DATA`). It is kept only on a global admin's create; anyone else's record gets a new one, as a create without one does.
+- **`uuid`**, when the request gives one, must be a UUID, or the request is refused (`INVALID_DATA`). It is kept only on a global admin's create; anyone else's record gets a new one, as a create without one does (the uuid behind an `auto` shortname aside, which DMART chose).
 - **`content_type`**, when missing or not recognised, becomes `json`.
-- **The shortname `auto`** becomes the first 8 hex digits of a new UUID. On the rare clash with a taken name, dmart draws again, up to 5 times.
+- **The shortname `auto`** becomes the first 8 hex digits of a new UUID, which is also the record's `uuid`, whoever creates it. On the rare clash with a taken name, dmart draws again, up to 5 times.
 
 #### What an update changes
 

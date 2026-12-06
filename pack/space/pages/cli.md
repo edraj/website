@@ -231,7 +231,7 @@ dmart fix-folder-rendering school --apply
 
 Recomputes `query_policies` and updates rows whose stored value drifted (e.g. owner / is_active changed outside the write path). Entries only, unless `--all-tables` is given. With `--all-tables` it also marks as done the rewrite the server otherwise runs in the background after an upgrade that changes these values, so a large instance can do that work in a maintenance window instead.
 
-That record is a `query_policies_v2` row in the `maintenance_runs` table. After rolling back and upgrading again, or restoring a database taken before the upgrade, it no longer holds: delete that row so the next start redoes the rewrite, or run `dmart update_query_policies --all-tables`.
+That record is a `query_policies_v3` row in the `maintenance_runs` table. After rolling back and upgrading again, or restoring a database taken before the upgrade, it no longer holds: delete that row so the next start redoes the rewrite, or run `dmart update_query_policies --all-tables`.
 
 ```
 dmart update_query_policies

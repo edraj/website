@@ -85,7 +85,7 @@ Then open `http://localhost:8282/cxb/` on the host and sign in as `dmart`. The p
 
 ```bash
 podman run --name dmart -p 8000:8000 -v dmart-data:/var/lib/dmart/.dmart -d ghcr.io/edraj/csdmart:latest
-podman exec -it dmart dmart passwd dmart   # once it is up: its first start creates the admin
+podman exec -u dmart -it dmart dmart passwd dmart   # once it is up: its first start creates the admin
 # then open http://localhost:8000/cxb/ or http://localhost:8000/cat/
 ```
 
