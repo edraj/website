@@ -16,7 +16,7 @@ graph TD
     B --> BE["Backend reads it → enforces what may be created here"]
 ```
 
-The folder does not store its children. It stores _the rules and the view_ for its children. The children are ordinary entries that happen to share its subpath. Moving a folder takes its whole subtree with it, deleting one that is not empty needs `force`, and a folder cannot be moved into itself or a folder beneath it (see [Moving and renaming](/entity-lifecycle#moving-and-renaming)). A delete of an address where nothing is stored deletes nothing. For a subpath with no folder entry, that holds even with `force`: the records beneath the path stay, to be deleted directly.
+The folder does not store its children. It stores _the rules and the view_ for its children. The children are ordinary entries that happen to share its subpath. Moving a folder takes its whole subtree with it, deleting one that is not empty needs `force`, both need the action's permission on everything beneath it, a global admin aside, and a folder cannot be moved into itself or a folder beneath it (see [Moving and renaming](/entity-lifecycle#moving-and-renaming)). A delete of an address where nothing is stored deletes nothing. For a subpath with no folder entry, that holds even with `force`: the records beneath the path stay, to be deleted directly.
 
 ## 2. Anatomy: where the config actually lives
 
@@ -209,7 +209,7 @@ Semantics that matter in practice:
 
 **Direct children** A folder's policy covers the records directly inside it, not those in its sub-folders, which follow their own folder.
 
-**Fails open** If the parent folder can't be read, enforcement is skipped rather than blocking the write.
+**Fails closed** If the parent folder can't be read, the write is refused (`SOMETHING_WRONG`).
 
 **Checked at commit** An entry's write reads its folder again inside its transaction, and one whose folder changed since its rules were read answers `CONFLICT` (HTTP 409), to be retried.
 
@@ -237,7 +237,7 @@ Semantics that matter in practice:
 
 - A compound with list values runs one search per combination of them. A write that would need more than `UNIQUENESS_MAX_PROBES` searches (default `1000`, see [Settings](/settings)) is refused with `INVALID_DATA`.
 
-- Uniqueness fails closed, unlike the content policy: when the check cannot run (the folder cannot be read, or a search fails), the write is refused with "uniqueness could not be verified" (`SOMETHING_WRONG`).
+- Uniqueness fails closed, as the content policy does: when the check cannot run (the folder cannot be read, or a search fails), the write is refused with "uniqueness could not be verified" (`SOMETHING_WRONG`).
 
 ## 11. Default values
 

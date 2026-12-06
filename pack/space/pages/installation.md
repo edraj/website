@@ -62,13 +62,14 @@ sudo dmart passwd dmart            # once it has started: set the admin's passwo
 
 In that order, and as root: `/etc/dmart/config.env` is readable by root and the `dmart` group only. Run before the first start, `dmart passwd` finds no account, changes nothing and exits with status 1; see [passwd](/cli#8-passwd). The package's install message gives the same steps.
 
-Then open `http://<host>:8282/cxb/` and sign in as `dmart`. Set the password before the server is reachable from anywhere else.
+Then open `http://localhost:8282/cxb/` on the host and sign in as `dmart`. The package listens on 127.0.0.1: to reach it from elsewhere, put a TLS reverse proxy in front, or set `LISTENING_HOST`. Set the password before the server is reachable from anywhere else.
 
 ### The packaged service
 
 - **User:** runs as the `dmart` system user, with `WorkingDirectory=/var/lib/dmart` and `BACKEND_ENV=/etc/dmart/config.env`.
 - **Logs:** go to journald (`journalctl -u dmart -f`). On Alpine, OpenRC runs `/etc/init.d/dmart` and logs to `/var/log/dmart/dmart.log`.
 - **Restarts:** `Restart=on-failure`, after 5 seconds.
+- **Hardening:** its data directories are 0700, and it runs with no capabilities, so an LDAP port below 1024 needs a drop-in with `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
 - **Changes:** an upgrade replaces the unit file, so change it with a drop-in (`sudo systemctl edit dmart`). For example, to serve a CXB config:
 
   ```ini
@@ -83,14 +84,14 @@ Then open `http://<host>:8282/cxb/` and sign in as `dmart`. Set the password bef
 ## The container
 
 ```bash
-podman run --name dmart -p 8000:8000 -v dmart-data:/root/.dmart -d ghcr.io/edraj/csdmart:latest
+podman run --name dmart -p 8000:8000 -v dmart-data:/var/lib/dmart/.dmart -d ghcr.io/edraj/csdmart:latest
 podman exec -it dmart dmart passwd dmart   # once it is up: its first start creates the admin
 # then open http://localhost:8000/cxb/ or http://localhost:8000/cat/
 ```
 
 - **Port:** 8000, not 8282.
-- **Storage:** `config.env`, the `dmart.db` database, the signing keys (`keys/`), the UIs' `config.json` and the first-run marker all live in `/root/.dmart`. Mount a volume there, or a new container starts empty.
-- **First run:** writes `DATABASE_DRIVER=sqlite` and `SQLITE_PATH=/root/.dmart/dmart.db`, and no `JWT_SECRET`: DMART makes its signing key in `/root/.dmart/keys`. It also sets `IS_SMPP_ENABLED=true`, `MOCK_SMPP_API=true` and `MOCK_SMPP_LOG_OTP=true`: SMS codes are not sent, and each appears only in `podman logs <container>`. For real delivery, set `SEND_SMS_OTP_API` and `SMPP_AUTH_KEY` and turn the mock off (`MOCK_SMPP_API=false`).
+- **Storage:** `config.env`, the `dmart.db` database, the signing keys (`keys/`), `spaces/`, the UIs' `config.json` and the first-run marker all live in `/var/lib/dmart/.dmart`, or in `/root/.dmart` where that exists (`DMART_HOME` names another). Mount a volume there, or a new container starts empty. DMART runs as the `dmart` account.
+- **First run:** writes `DATABASE_DRIVER=sqlite`, `SQLITE_PATH` and `SPACES_FOLDER` inside the data directory, and no `JWT_SECRET`: DMART makes its signing key in `keys/` there. It also sets `IS_SMPP_ENABLED=true`, `MOCK_SMPP_API=true` and `MOCK_SMPP_LOG_OTP=false`: SMS codes are not sent, and are logged as `[redacted]`. Start the first run with `-e MOCK_SMPP_LOG_OTP=true` to read them in `podman logs <container>`. For real delivery, set `SEND_SMS_OTP_API` and `SMPP_AUTH_KEY` and turn the mock off (`MOCK_SMPP_API=false`).
 - **Admin password:** the `dmart` admin has none until you run `dmart passwd dmart` in the container, as above. Do it before the container is reachable.
 - **PostgreSQL:** `config.env` pins the driver, so to move to PostgreSQL change the `DATABASE_DRIVER` line to `postgresql` as well as adding `DATABASE_HOST`, `DATABASE_NAME`, `DATABASE_USERNAME` and `DATABASE_PASSWORD`.
 - **Tags:** `latest` and `<version>` cover amd64 and arm64; `<version>-amd64` and `<version>-arm64` name one architecture.
@@ -164,7 +165,7 @@ What it does not cover:
 
 ## Checking it works
 
-- **Readiness:** `curl -s http://localhost:8282/health/ready` answers `200` once the database answers a query, and `503` with the reason (`database unreachable`, say) until then. `/health/live` answers `200` whenever the process is up.
+- **Readiness:** `curl -s http://localhost:8282/health/ready` answers `200` once the database answers a query, and `503` with the reason (`database unreachable`, say) until then. `/health/live` answers `200` whenever the process is up. A caller on another host gets the `503` without the reason.
 - **A smoke test:** `sudo dmart selfcheck` checks readiness, signs in as the `dmart` admin, prints the server's version, lists spaces, and creates, queries, updates and deletes a test entry. On the server's own host it needs no password; see [selfcheck](/cli#10-selfcheck).
 - **The startup log** names the dmart version and the database driver, and says whether the driver was set or inferred.
 

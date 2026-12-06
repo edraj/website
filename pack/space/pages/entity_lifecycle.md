@@ -81,17 +81,17 @@ The primary endpoint for CRUD operations is `POST /managed/request`. It accepts 
 | `patch` | Same handling as `update` |
 | `append` | Add lines to a jsonl attachment or rows to a csv one |
 
-`/managed/request` sends spaces, users, roles, groups and permissions to their own tables, and attachments to theirs. The other write paths write entries only: MCP `dmart_create` and `dmart_update` and `/managed/resources_from_csv` refuse a `space`, `user`, `role`, `group` or `permission` record, and the attachment types, with `NOT_SUPPORTED_TYPE` (217), the CSV import once for the whole file; `/managed/resource_with_payload` takes entries and attachments, and refuses the others before it reads the file. A row stored in `entries` under one of those types, written before these checks, is not updated or moved by a request that declares it `content`: once the caller is admitted on its real type, the answer is `NOT_SUPPORTED_TYPE` (217). It can still be deleted.
+`/managed/request` sends spaces, users, roles, groups and permissions to their own tables, and attachments to theirs. The other write paths write entries only: MCP `dmart_create` and `dmart_update` and `/managed/resources_from_csv` refuse a `space`, `user`, `role`, `group` or `permission` record, and the attachment types, with `NOT_SUPPORTED_TYPE` (217), the CSV import once for the whole file; `/managed/resource_with_payload` takes entries and attachments, and refuses the others before it reads the file. A row stored in `entries` under one of those types, written before these checks, is not updated or moved by a request that declares it `content`: once the caller is admitted on its real type, the answer is `NOT_SUPPORTED_TYPE` (217), and a delete that names it as an entry is refused the same way.
 
 #### What a create stores
 
 - **The owner is the caller.** An `owner_shortname` in the attributes is ignored; `assign` changes the owner afterwards.
 - **`owner_group_shortname`** may name only a group the creator belongs to; any other needs `assign` at the record's address, or the create is refused with `NOT_ALLOWED`. A group that does not exist is refused with `OBJECT_NOT_FOUND`.
 - **`collaborators`** keeps only string values.
-- **`is_active`** is `true` unless the request sets it to `false`.
-- **`uuid`** may be supplied by the client; otherwise dmart generates one.
+- **`is_active`** is `true` unless the request sets it to `false`. On an attachment, and on an update of an attachment, space, role, group or permission, an `is_active` that is not a JSON boolean is refused (`INVALID_DATA`).
+- **`uuid`**, when the request gives one, must be a UUID, or the request is refused (`INVALID_DATA`). It is kept only on a global admin's create; anyone else's record gets a new one, as a create without one does.
 - **`content_type`**, when missing or not recognised, becomes `json`.
-- **The shortname `auto`** becomes the first 8 hex digits of a new UUID, which is also the record's `uuid`. On the rare clash with a taken name, dmart draws again, up to 5 times.
+- **The shortname `auto`** becomes the first 8 hex digits of a new UUID. On the rare clash with a taken name, dmart draws again, up to 5 times.
 
 #### What an update changes
 
@@ -138,7 +138,7 @@ A write the caller may not make is refused in the same words whether or not its 
 
 #### Moving and renaming
 
-A `move` names its destination in `attributes`: `dest_subpath` and `dest_shortname`, plus `dest_space_name` to change space. It needs `update` where the entry is and `create` where it goes, judged the same way whether or not the source is there, is blocked by another user's lock, and must satisfy the destination folder's content policy. A folder cannot be moved into itself or a folder beneath it (`INVALID_DATA`). The entry keeps its uuid and takes its attachments, locks and history along (a folder, its whole subtree), and one history row records the old and new location. The locks of records that do not move stay where they are, including those on records beneath the destination path. A ticket moved to another space where its workflow resolves, from one where it did not, starts at the workflow's initial state, open, as does every such ticket beneath a moved folder (see [Tickets](/tickets#advancing-a-ticket-progress-ticket)). A user can only be renamed; roles, groups, permissions and spaces cannot be moved.
+A `move` names its destination in `attributes`: `dest_subpath` and `dest_shortname`, plus `dest_space_name` to change space. It needs `update` where the entry is and `create` where it goes, judged the same way whether or not the source is there, is blocked by another user's lock, and must satisfy the destination folder's content policy. Moving a folder, for anyone but a global admin, also needs `update` on every record and attachment beneath it and `create` where each lands (`NOT_ALLOWED` otherwise), and is refused (`LOCKED_ENTRY`, "This folder contains an entry locked by …") while another user locks one. A folder holding an integration record cannot be moved. A folder cannot be moved into itself or a folder beneath it (`INVALID_DATA`). The entry keeps its uuid and takes its attachments, locks and history along (a folder, its whole subtree), and one history row records the old and new location. The locks of records that do not move stay where they are, including those on records beneath the destination path. A ticket moved to another space where its workflow resolves, from one where it did not, starts at the workflow's initial state, open, as does every such ticket beneath a moved folder (see [Tickets](/tickets#advancing-a-ticket-progress-ticket)). A user can only be renamed; roles, groups, permissions and spaces cannot be moved.
 
 **Renaming a user** is a `move` that keeps the space and subpath (`management`, `/users`) and changes only `dest_shortname`; any other destination is refused with `INVALID_DATA`.
 
@@ -164,7 +164,7 @@ A `move` names its destination in `attributes`: `dest_subpath` and `dest_shortna
 
 #### Cascade Delete: `force` & `dry_run`
 
-Two request-level flags (siblings of `request_type`, applied only to `delete`) control how far a delete reaches. `force: true` cascades — it removes a folder together with everything it contains, or a user together with what it owns (see [Deleting a user](#deleting-a-user)). Without it, a folder that still holds entries is refused (`CANNT_DELETE`). `dry_run: true` removes **nothing**: it counts what the same delete would remove, writes and locks nothing, runs no plugin hooks, and reports that projected blast radius instead.
+Two request-level flags (siblings of `request_type`, applied only to `delete`) control how far a delete reaches. `force: true` cascades — it removes a folder together with everything it contains, or a user together with what it owns (see [Deleting a user](#deleting-a-user)). Without it, a folder that still holds entries is refused (`CANNT_DELETE`). Deleting a folder, for anyone but a global admin, a dry run included, also needs `delete` on every entry and attachment beneath it (`NOT_ALLOWED`), and is refused (`LOCKED_ENTRY`) while another user locks one of those entries. `dry_run: true` removes **nothing**: it counts what the same delete would remove, writes and locks nothing, runs no plugin hooks, and reports that projected blast radius instead.
 
 ```json
 {
@@ -345,7 +345,7 @@ spaces/
 
 **Files in a zip.** A zip export stores an attachment's file only when its `payload.body` is the attachment's own file name, `<shortname>.<ext>`, as an upload sets it. Otherwise the zip carries the attachment's metadata without the bytes, and the export logs a warning that names it and suggests `--parquet`. A Parquet export stores every attachment's bytes, by hash.
 
-**Limits on an import.** A zip, through `dmart import` or `/managed/import`, is refused when it declares more than `IMPORT_MAX_ENTRIES` entries or more than `IMPORT_MAX_UNCOMPRESSED_BYTES` unpacked (2 GiB by default). What it actually unpacks counts too: once that passes the limit the import stops with an error, so a zip whose entries expand past their stated size gets no further. A folder import from a work-list (`--from-list`) takes only paths inside the folder (see [CLI](/cli#4-import)).
+**Limits on an import.** A zip, through `dmart import` or `/managed/import`, is refused when it declares more than `IMPORT_MAX_ENTRIES` entries or more than `IMPORT_MAX_UNCOMPRESSED_BYTES` unpacked (2 GiB by default). What it actually unpacks counts too: once that passes the limit the import stops with an error, so a zip whose entries expand past their stated size gets no further. An import also stops (`INVALID_DATA`) on a file that is not a valid zip, a path with an empty, `.` or `..` segment, a backslash or a NUL, or a path that appears twice. Users, roles, groups and permissions are read only from `management/<users|roles|groups|permissions>/.dm/<name>/`; one found elsewhere fails as `"kind": "layout"`. A folder import from a work-list (`--from-list`) takes only paths inside the folder (see [CLI](/cli#4-import)).
 
 **Parquet.** For large installations, `dmart export <space> --parquet [--subpath <path>]` writes a columnar archive directory instead of a zip: the space's (or folder's) entries, attachments and history, plus spaces, users, groups, roles and permissions when the space is `management`. `dmart export --all --parquet` is the full backup — every space, plus users, groups, roles and permissions — and re-reads what it wrote to verify it. `dmart import <dir> --parquet` restores either. A space or folder archive carries no space record, so it restores only where its space exists: rows of a missing space are refused, and the command exits 1.
 

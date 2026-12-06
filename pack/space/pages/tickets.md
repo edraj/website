@@ -13,7 +13,7 @@ A ticket is an entry whose `resource_type` is `ticket` (one of the 31 resource t
 | `collaborators` | `Dictionary<string, string>?` | Named collaborator slots (e.g. `{"assignee": "alice"}`), string values only. Set by `create`, replaced whole by an `update` or `patch` (see [What an update changes](/entity-lifecycle#what-an-update-changes)), and given `processed_by` by a lock. `assign` does not write it. It grants no access of its own. |
 | `resolution_reason` | `string?` | Why the ticket was closed / rejected. Required by transitions that declare `resolution_required`. |
 
-A ticket is created with the normal [`create` request](/entity-lifecycle) — you supply `workflow_shortname` and the engine sets the initial state: a `state` you send is replaced by the workflow's `initial_state`, and `is_open` is set to `true`, whatever the initial state declares. If the workflow cannot be found in the ticket's space, the ticket keeps the `state` it was sent. Example create record:
+A ticket is created with the normal [`create` request](/entity-lifecycle) — you supply `workflow_shortname` and the engine sets the initial state: a `state` you send is replaced by the workflow's `initial_state`, and `is_open` is set to `true`, whatever the initial state declares. If the workflow cannot be found in the ticket's space, the ticket keeps the `state` it was sent. A `resolution_reason` sent with the create is dropped, and a workflow that offers the creator no initial state refuses the ticket (`NOT_ALLOWED`). Example create record:
 
 ```http
 POST /managed/request
@@ -41,19 +41,19 @@ POST /managed/request
 }
 ```
 
-The workflow is looked up in the ticket's own space, so this example needs a `channel` workflow under `/workflows` in `applications`; the seed data ships `channel` in `management`.
+The workflow is looked up in the ticket's own space, so this example needs an active `channel` workflow under `/workflows` in `applications`; the seed data ships an inactive `channel` in `management`.
 
 The folder a ticket lives in can constrain which workflows are legal through its `workflow_shortnames` setting — see [Folders & Rendering](/folders). A ticket that declares a `workflow_shortname` must use one the folder allows.
 
-A ticket can also be filed without signing in, through `POST /public/submit/{space}/ticket/{workflow}/{schema}/{subpath}`, when `ALLOWED_SUBMIT_MODELS` lists that `space.schema` pair (see the [API reference](/api-docs)). The request body becomes the payload, checked against the schema. DMART picks the shortname, the `anonymous` user owns the ticket, it starts in the workflow's initial state (`submitted` if the workflow is not found), and it is inactive until someone switches it on.
+A ticket can also be filed without signing in, through `POST /public/submit/{space}/ticket/{workflow}/{schema}/{subpath}`, when `ALLOWED_SUBMIT_MODELS` lists that `space.schema` pair (see the [API reference](/api-docs)). The request body, a JSON object of at most 1 MiB, becomes the payload, checked against the schema, which must exist in the space (`OBJECT_NOT_FOUND` otherwise). DMART picks the shortname, the `anonymous` user owns the ticket, it starts in the initial state the workflow offers the `anonymous` user (`submitted` if the workflow is not found), and it is inactive until someone switches it on. A workflow that offers the `anonymous` user no initial state refuses the ticket (`NOT_ALLOWED`).
 
 ## Workflows Are Data
 
-A workflow is _not_ code. It is a `content` entry (resource type `content`) stored under a `/workflows` folder in the **same space as the ticket**. Its `payload.body` holds the state-machine definition. At transition time `WorkflowEngine` loads that entry — trying subpaths `/workflows`, `/workflow`, then `/` — deserialises the body, and evaluates the requested action against it. The entry's `is_active` is not consulted: an inactive workflow still governs its tickets, and the seeded `channel` workflow is inactive.
+A workflow is _not_ code. It is a `content` entry (resource type `content`) stored under a `/workflows` folder in the **same space as the ticket**. Its `payload.body` holds the state-machine definition. At transition time `WorkflowEngine` loads that entry from `/workflows` only, deserialises the body, and evaluates the requested action against it. Only an active workflow counts: an inactive one, or one kept in another folder, is treated as not found, so its tickets cannot be progressed. The seeded `channel` workflow is inactive.
 
 ### Anatomy of a workflow body
 
-**initial_state** The state a new ticket starts in. May be a plain string, or an array of `{name, roles}` objects. In the array form the engine prefers the entry whose `roles` holds one of the roles on the user record of whoever creates the ticket (or puts it on the workflow with an update), then the one whose `roles` contains `"default"`, then the first named entry. A ticket that enters the workflow through a move takes the `"default"` entry, or the first. The `workflow` schema in `management/schema`, a core schema every start creates when it is missing, takes only the array form, and no top-level keys besides `name`, `illustration`, `initial_state` and `states`; a workflow there whose payload names that schema is checked against it.
+**initial_state** The state a new ticket starts in. May be a plain string, or an array of `{name, roles}` objects. In the array form the engine takes the first entry whose `roles` holds one of the active roles on the user record of whoever creates the ticket, puts it on the workflow with an update, or moves it there; then the first whose `roles` contains `"default"`; then the first that lists no roles. When none fits, the write is refused with `NOT_ALLOWED` ("no initial state in workflow '…' is permitted for your roles"), for a global admin and an anonymous `/public/submit` alike. The `workflow` schema in `management/schema`, a core schema every start creates when it is missing, takes only the array form, and no top-level keys besides `name`, `illustration`, `initial_state` and `states`; a workflow there whose payload names that schema is checked against it.
 
 **states[]** The list of states. Each has a machine `state` key, an optional display `name`, an optional `is_open`, and a `next` array of outgoing transitions. A state with _no_ `next` is terminal (closed). A state with `"is_open": false` is closed too, though its transitions can still move a ticket on (see [Reopening a closed ticket](#reopening-a-closed-ticket)).
 
@@ -178,7 +178,7 @@ The [CLI](/cli)'s `progress <subpath> <shortname> <action>` progresses a ticket 
 
 The workflow is the only way to move a ticket. On a ticket whose workflow exists, an `update` (or `patch`, an MCP update, or an alteration) that changes `state`, `is_open`, `resolution_reason` or `workflow_shortname` is refused with `INVALID_TICKET_STATUS` (300), naming this endpoint; `workflow_shortname` counts too, so a ticket cannot be pointed at a missing workflow to have its state written directly. An update that sends those fields back unchanged, as a front end saving the whole record does, passes. A global admin may still write them, to repair a stuck ticket, and a ticket whose workflow is not found behaves as any other entry.
 
-**A ticket put on a workflow starts at its beginning.** An update that sets `workflow_shortname` on a ticket whose stored workflow is unset or not found, to a workflow that exists, puts the ticket at that workflow's `initial_state` with `is_open: true`, as a new ticket starts; any `state`, `is_open` or `resolution_reason` in the same update is not written, whoever sends it. A workflow with no `initial_state` leaves the update as sent. Workflows resolve per space, so a `move` can do the same: a ticket moved to another space where its `workflow_shortname` resolves, from one where it did not, arrives at the workflow's `initial_state`, open, and so does every such ticket beneath a moved folder; the move's history row records the new `state` and `is_open`. A move within a space, or between two spaces where the name resolves in both, keeps the state. From then on the ticket moves through progress-ticket.
+**A ticket put on a workflow starts at its beginning.** An update that sets `workflow_shortname` on a ticket whose stored workflow is unset or not found, to a workflow that exists, puts the ticket at that workflow's `initial_state` with `is_open: true`, as a new ticket starts; any `state`, `is_open` or `resolution_reason` in the same update is not written, whoever sends it. A workflow with no `initial_state`, or none for the writer's roles, refuses the update with `NOT_ALLOWED`. Workflows resolve per space, so a `move` can do the same: a ticket moved to another space where its `workflow_shortname` resolves, from one where it did not, arrives at the workflow's initial state for the mover's roles, open (a move the workflow offers no initial state is refused, `NOT_ALLOWED`), and so does every such ticket beneath a moved folder; the move's history row records the new `state` and `is_open`. A move within a space, or between two spaces where the name resolves in both, keeps the state. From then on the ticket moves through progress-ticket.
 
 ### What the engine enforces
 
@@ -192,7 +192,7 @@ The workflow is the only way to move a ticket. On a ticket whose workflow exists
 
 **4 · Action is a valid transition** Some entry in `next` must have `action` equal to the URL's action, with a non-empty target `state`.
 
-**5 · Actor holds a required role** If the transition lists `roles`, the actor must hold at least one of them among the roles on their user record — otherwise the transition is refused.
+**5 · Actor holds a required role** If the transition lists `roles`, the actor must hold at least one of them among the active roles on their user record — otherwise the transition is refused.
 
 **6 · Resolution when required** If the transition sets `resolution_required: true`, the body must carry a `resolution_reason` (or `resolution`) that is not empty or blank, else the request fails with `MISSING_DATA`. `null`, `""` and whitespace count as none. The reason is stored trimmed.
 
@@ -216,7 +216,7 @@ The rejections are explicit. A few representative errors (all returned as `statu
 |---|---|
 | Ticket missing, or the caller may not view, progress or update it | `SHORTNAME_DOES_NOT_EXIST` — "ticket not found" |
 | Ticket has no `workflow_shortname` | `WORKFLOW_BODY_NOT_FOUND` — "ticket has no workflow_shortname" |
-| Workflow entry not found | `INVALID_TICKET_STATUS` — "workflow {name} not found" |
+| Workflow entry not found, or inactive | `INVALID_TICKET_STATUS` — "workflow {name} not found" |
 | Action isn't a valid transition from the current state | `INVALID_TICKET_STATUS` — "You can't progress from {state} using {action}" |
 | Actor lacks a required role | `INVALID_TICKET_STATUS` — "You don't have the permission to progress this ticket with action {action}" |
 | Resolution required but omitted | `MISSING_DATA` — "this transition requires a resolution_reason" |
@@ -299,7 +299,7 @@ PUT    /managed/lock/ticket/applications/api/v1/tickets/TCK_1042
 DELETE /managed/lock/applications/api/v1/tickets/TCK_1042
 ```
 
-A lock lasts `LOCK_PERIOD` seconds (300 by default); the holder locking again extends it, and anyone else gets `LOCKED_ENTRY`, naming the holder. Locking a ticket also sets `collaborators.processed_by` to the agent, keeping the ticket's other collaborators. When that changes the map (the first lock by a new agent), it is an update of the ticket, gated on `lock`: the history records `collaborators.processed_by`, and hooks hear an `update`. Every lock also writes a history row of its own (`lock_type`: `lock` or `extend`).
+A lock lasts `LOCK_PERIOD` seconds (300 by default); the holder locking again extends it, and anyone else gets `LOCKED_ENTRY`, naming the holder. Locking a ticket also sets `collaborators.processed_by` to the agent, keeping the ticket's other collaborators. When that changes the map (the first lock by a new agent), it is an update of the ticket, gated on `lock`, or on `update` for a caller who locks through `update`: the history records `collaborators.processed_by`, and hooks hear an `update`. Every lock also writes a history row of its own (`lock_type`: `lock` or `extend`).
 
 While a lock is held, a plain `update`, a `delete` or a `move` by anyone other than the lock holder is blocked. The permission gate runs first, so an unauthorized caller still gets a "not allowed" answer rather than a hint that the entry is merely locked.
 
