@@ -125,7 +125,7 @@ Ticketing system with state management and a `/progress-ticket` API for workflow
 
 ### 4.6 Plugin System
 
-Event-driven plugin architecture built around two C# interfaces: `IApiPlugin` (new endpoints mounted at `/{shortname}`) and `IHookPlugin` (before/after action interceptors). Beyond managed C# plugins, DMART also loads **subprocess plugins** from `~/.dmart/plugins` — crash-safe executables speaking JSON-lines over stdin/stdout — enabling extensions written in any language. A subprocess plugin can call back into DMART mid-request to read and write entries, run queries, send email or broadcast on a channel; the callbacks that read or write directly, send email or broadcast need listing under `capabilities` in its `config.json`. See [Plugins](/plugins).
+Event-driven plugin architecture built around two C# interfaces: `IApiPlugin` (new endpoints mounted at `/{shortname}`) and `IHookPlugin` (before/after action interceptors). Beyond managed C# plugins, DMART also loads **subprocess plugins** from `~/.dmart/plugins` — crash-safe executables speaking JSON-lines over stdin/stdout — enabling extensions written in any language. A subprocess plugin can call back into DMART mid-request to read and write entries, run queries, send email or broadcast on a channel; the callbacks that read or write directly, send email or broadcast are held to the `capabilities` list in its `config.json`, when it has one. See [Plugins](/plugins).
 
 ## Request Flow
 
