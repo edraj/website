@@ -96,7 +96,7 @@ A word with a digit (`x200`), a single letter, or a fragment of more than 200 of
 - **Busy rows wait.** Outside a large backlog (more than 100,000 rows waiting) it fills a row only once the row has gone a minute unwritten, so a record a writer keeps rewriting waits until it is quiet. The first pass after a start fills every waiting row.
 - **Slow batches shrink.** A batch that takes over a second halves the next one, down to 10 rows, and quick ones double it back up to `SEARCH_TEXT_INDEX_BATCH_SIZE`; `SEARCH_TEXT_INDEX_PAUSE_MS` spaces them (see [Settings](/settings#general-configuration)).
 
-A word that starts with `-` is not an exclusion: it and the words typed next to it are matched as plain substrings. So is every plain word with `ENABLE_SMART_SEARCH=false`, and on every table but entries (users, roles, groups, permissions, attachments): a case-insensitive substring of the shortname, payload, display names, descriptions and tags, read as JSON text, key names included.
+A word that starts with `-` is not an exclusion: it and the words typed next to it are matched as plain substrings. So is every plain word with `ENABLE_SMART_SEARCH=false`, in the `management` space, and on every table but entries (users, roles, groups, permissions, attachments): a case-insensitive substring of the shortname, payload, display names, descriptions and tags, read as JSON text, key names included.
 
 A bare `*` is not a wildcard. As a plain word it is matched as a substring, so `"search": "*"` finds only records whose values hold an asterisk. To list everything, leave `search` out.
 
@@ -734,7 +734,7 @@ web01 @payload.body.dc:us-east
 
 These fields of the `Query` body shape every listing, whatever its `search`.
 
-- **`sort_by`** — a column such as `shortname`, `created_at`, `updated_at`, `slug`, `is_active`, `resource_type` or `owner_shortname` (on entries also `state`), or a dotted path (`payload.body.rank`; `body.rank` is shorthand, and a leading `@` or `attributes.` is dropped). `schema_shortname` is shorthand for `payload.schema_shortname`, on every table and engine, attachments included. No table has a `payload_content_type` column; sort by the content type with `payload.content_type`. Numbers at a path sort as numbers (2 before 10). Comma-separated keys sort in turn. A key that cannot be used, a hidden column included, is dropped; with none left, rows sort by `updated_at`. Without `sort_by`, rows sort by `updated_at`, except an entries search with plain words, which comes back best match first. `random` ignores it.
+- **`sort_by`** — a column such as `shortname`, `created_at`, `updated_at`, `slug`, `is_active`, `resource_type` or `owner_shortname` (on entries also `state`), or a dotted path (`payload.body.rank`; `body.rank` is shorthand, and a leading `@` or `attributes.` is dropped). `schema_shortname` is shorthand for `payload.schema_shortname`, on every table and engine, attachments included. No table has a `payload_content_type` column; sort by the content type with `payload.content_type`. Numbers at a path sort as numbers (2 before 10). Comma-separated keys sort in turn. A key that cannot be used, a hidden column included, is dropped; with none left, rows sort by `updated_at`. Without `sort_by`, rows sort by `updated_at`, except an entries search with plain words, which comes back best match first. `random` ignores it. At most 8 keys and 512 characters, or the query is refused with `INVALID_DATA`; a dotted path must start at a column that holds JSON (`payload`, `displayname`, `description`, `tags` and the like) and be at most 16 keys deep, and any other is dropped.
 
 - **`sort_type`** — `descending` (the default) or `ascending`, for every key. Rows without the key come first when descending and last when ascending, on both engines.
 
@@ -758,7 +758,7 @@ These fields of the `Query` body decide what each record carries.
 
 ### CSV export
 
-`POST /managed/csv` takes the same body and answers a CSV file, sized by the same `limit` rule: one file holds at most `MAX_QUERY_LIMIT` rows, a body without `limit` gets `DEFAULT_QUERY_LIMIT` rows, and `-1` asks for as many as the server allows.
+`POST /managed/csv` takes the same body and answers a CSV file, sized by the same `limit` rule: one file holds at most `MAX_QUERY_LIMIT` rows, a body without `limit` gets `DEFAULT_QUERY_LIMIT` rows, and `-1` asks for as many as the server allows. A query that fails answers its error (HTTP 400, 401 or 403), not an empty file. A file holds at most 1,000 columns and 64 MB; past either the export is refused with `INVALID_DATA`. On `/managed/csv/{space}`, a query body that names another space is refused.
 
 When the query's `subpath` is a folder that names its `csv_columns` (see [folders](/folders)), the file holds exactly those columns, each headed by its `name`. Otherwise the columns are `resource_type`, `shortname`, `subpath` and `uuid`, then the records' attributes in alphabetical order: `displayname` and `description` split by language (`displayname.en`), lists of text joined with `|`, and `payload` as one JSON cell. That cell holds an entry's body only when the request sets `retrieve_json_payload: true`. A saved query exported through `/managed/csv/{space}` always takes this second form, and a [saved SQL query](/api-docs#sql-over-sqlite-datasets) exports its own columns. To load a CSV back, see `resources_from_csv` in the [API reference](/api-docs).
 
@@ -788,7 +788,7 @@ Groups are paged like records: `limit` (by default `DEFAULT_QUERY_LIMIT`, 10) ca
 }
 ```
 
-`group_by` is a list of column names or dotted paths (`payload.body.status`, `displayname.en`); a leading `@` is optional and stripped. A column the API never returns (see _Field selectors_) is skipped, as a group-by and as a reducer argument. `reducers` is a list of aggregate specs. (A third field, `load`, is accepted for wire-compat with upstream but the SQL builder derives its columns from `group_by` + `reducers` only — `load` is effectively a no-op here.)
+`group_by` is a list of column names or dotted paths (`payload.body.status`, `displayname.en`); a leading `@` is optional and stripped. A column the API never returns (see _Field selectors_) is skipped, as a group-by and as a reducer argument. `reducers` is a list of aggregate specs. (A third field, `load`, is accepted for wire-compat with upstream but the SQL builder derives its columns from `group_by` + `reducers` only — `load` is effectively a no-op here.) A query takes at most 20 group-bys and 20 reducers, or it is refused with `INVALID_DATA`. A dotted path, as a group-by or a reducer argument, must start at a column that holds JSON, be at most 16 keys deep, and use only ASCII letters, digits, `_` and `-` in each key (up to 64 characters); any other is skipped.
 
 ### Grouping by date
 
@@ -813,7 +813,7 @@ Each group is named by its period's first day, as `YYYY-MM-DD` text (`2026-11-01
 
 - `args` — positional arguments. `args[0]` is the target field (column or dotted `payload.*` path; a leading `@` is stripped). A missing `args[0]` is only valid for `count` / `count_distinct` (which fall back to `*`); every other reducer with no field is dropped from the SELECT.
 
-- `alias` — the output attribute key. When omitted, the `reducer_name` itself is used. Aliases and group-by keys are sanitised to `[a-zA-Z0-9_]`: `@` is dropped, `.` and any other character become `_`, and a leading digit gets an `a_` prefix. So `@payload.body.status` surfaces under the key `payload_body_status`.
+- `alias` — the output attribute key. When omitted, the `reducer_name` itself is used. Aliases and group-by keys are sanitised to `[a-zA-Z0-9_]`: `@` is dropped, `.` and any other character become `_`, and a leading digit gets an `a_` prefix, and the result is cut to 63 characters. So `@payload.body.status` surfaces under the key `payload_body_status`.
 
 ### `reducer_name` reference
 
@@ -907,7 +907,7 @@ Each item in the `join` list has this shape:
 
 - `query` — a nested `Query` object (same schema, recursively) describing the right-hand side to pull and match against. Its `limit` caps the matches attached to **each base record**; without one, every match attaches, up to the pull cap below.
 
-A join that cannot run (a blank `alias`, a `join_on` that is not `left:right` pairs, a `query` that is not a valid query object) fails the whole query with `INVALID_DATA`, and a sub-query that fails on its own fails the query as it would alone. Neither answers with the base rows un-joined.
+A join that cannot run (a blank `alias`, a `join_on` that is not `left:right` pairs, a `query` that is not a valid query object) fails the whole query with `INVALID_DATA`, and a sub-query that fails on its own fails the query as it would alone. Neither answers with the base rows un-joined. A query takes at most 10 joins, and a `join_on` at most 10 pairs. A join whose matches pass 100,000, or 10 times `MAX_QUERY_LIMIT` if that is larger, or whose `right` or `outer` result passes twice `MAX_QUERY_LIMIT` (at least 20,000 records), fails the query with `INVALID_DATA`.
 
 **Pagination semantics.** A `left` join is cardinality-preserving — the base page is fetched normally, then matches are attached. A cardinality-_changing_ join (`inner`, `right`, or `outer`) can drop or append rows, so the server fetches the base set **unpaginated** (offset 0, capped at `MAX_QUERY_LIMIT`), performs the join over the whole set, then **re-paginates the joined result** with your original `limit`/`offset`, with `total` as the joined count. In other words: `inner`/`right`/`outer` give you "join-then-page" semantics, bounded by the max-limit cap. When the base fetch or the right-hand pull comes back full, the response says `total_is_lower_bound: true`.
 
@@ -977,9 +977,9 @@ The filter above projects each record down to just its payload body, so `records
 
 - Subprocess timeout is `JQ_TIMEOUT` seconds (config key, default `2`). A timeout returns a `JQ_TIMEOUT` failure envelope; a jq syntax/runtime error returns `JQ_ERROR`.
 
-- The filter is capped at **1024 characters** and rejected if it references dangerous builtins (`env`, `$ENV`, `input`, `inputs`, `input_filename`, `input_line_number`, `debug`, `stderr`, `path(`, `getpath`, `halt`, `halt_error`, `builtins`, `modulemeta`, `$__loc__`) or starts with an `import` or `include` directive. `jq` runs with none of the server's environment but `PATH`, `LANG` and `LC_ALL`.
+- The filter is capped at **1024 characters** and rejected if it references dangerous builtins (`env`, `$ENV`, `input`, `inputs`, `input_filename`, `input_line_number`, `debug`, `stderr`, `path(`, `getpath`, `halt`, `halt_error`, `builtins`, `modulemeta`, `$__loc__`) or holds an `import`, `include` or `module` directive anywhere outside a string or comment. A filter with a `)`, `]` or `}` that closes nothing, an unclosed string, or a trailing `#` comment is refused too (`JQ_ERROR`). `jq` runs with none of the server's environment but `PATH`, `LANG` and `LC_ALL`.
 
-- At most `JQ_MAX_CONCURRENCY` (default 4) `jq` processes run at once; a request that waits longer than `JQ_QUEUE_TIMEOUT_SECONDS` (default 5) for one gets a retryable `JQ_TIMEOUT`. Output up to 32 MB is returned whole; past it is a `JQ_ERROR`.
+- At most `JQ_MAX_CONCURRENCY` (default 4) `jq` processes run at once; a request that waits longer than `JQ_QUEUE_TIMEOUT_SECONDS` (default 5) for one gets a retryable `JQ_TIMEOUT`. Output up to 32 MB is returned whole; past it is a `JQ_ERROR`. `/public/query` and `/public/execute` run `jq` from a pool of their own: at most 2 at once (fewer when `JQ_MAX_CONCURRENCY` is lower), waiting at most 2 seconds. Where the host has `/usr/bin/prlimit`, a `jq` run may use 128 MB of memory, or 64 MB from those routes; past it the answer is `JQ_ERROR`.
 
 - **A failure is not a 200.** The `failed` envelope comes with HTTP 400, or 503 when every `jq` slot stayed busy or `jq` is missing, so a proxy does not cache it as the answer.
 
@@ -991,7 +991,7 @@ A `jq_filter` may also be set on a join's nested `query`, where it reshapes that
 
 These two query types do not use the `search` DSL (see the table at the top) and instead read audit trails. Both show a change only where the caller could list the record it belongs to now, under its grants' conditions, row filters and ACL; the history of an attachment also needs a grant on the attachment's own type.
 
-**Old values take a `history` grant.** A diff holds a record's old values, including ones since removed from it, so reading the record is not enough. A history query also needs `history` in the `resource_types` of a grant, with `view` or `query`, that reaches the queried folder; a query at the space root needs it at the root. Without it the answer is empty, with no error. In the events feed, an event still shows without it, but without its old and new values.
+**Old values take a `history` grant.** A diff holds a record's old values, including ones since removed from it, so reading the record is not enough. A history query also needs `history` in the `resource_types` of a grant, with `view` or `query`, that reaches the queried folder; a query at the space root needs it at the root. Without it the answer is empty, with no error. In the events feed, an event still shows without it, but without its old and new values. The `history` grant's conditions narrow it: under `own` it reads the history of the records the caller owns, under `own_group` of those its groups own, and under `is_active` of active records only; in the events feed, the old and new values show only for those records.
 
 ### `history`
 

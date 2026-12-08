@@ -31,7 +31,7 @@ graph TD
 
 - **Language & Runtime:** C# on .NET 10, compiled ahead of time with **Native AOT** into a single self-contained binary (about 70 MB; the fully static build about 77 MB) — no runtime install required. JSON is source-generated (System.Text.Json), and the same binary bundles both the server and the CLI client.
 
-- **Web Framework:** ASP.NET Core Minimal APIs on the **Kestrel** HTTP server, built with the slim/AOT host (`WebApplication.CreateSlimBuilder`). Endpoints are route groups (`MapGroup`), not MVC controllers. Swagger/OpenAPI is served at `/docs`.
+- **Web Framework:** ASP.NET Core Minimal APIs on the **Kestrel** HTTP server, built with the slim/AOT host (`WebApplication.CreateSlimBuilder`). Endpoints are route groups (`MapGroup`), not MVC controllers. With `ENABLE_API_DOCS=true`, the OpenAPI document is served at `/docs/openapi.json`, with a read-only viewer at `/docs`.
 
 - **Data Persistence:** one SQL database is the single source of truth for all runtime data: **PostgreSQL** (via Npgsql) for the full tier, or **SQLite** for a single node, the edge and development — ACID compliant with relational integrity. There is no Redis and no filesystem runtime store; caches are in-process only.
 
@@ -125,7 +125,7 @@ Ticketing system with state management and a `/progress-ticket` API for workflow
 
 ### 4.6 Plugin System
 
-Event-driven plugin architecture built around two C# interfaces: `IApiPlugin` (new endpoints mounted at `/{shortname}`) and `IHookPlugin` (before/after action interceptors). Beyond managed C# plugins, DMART also loads **subprocess plugins** from `~/.dmart/plugins` — crash-safe executables speaking JSON-lines over stdin/stdout — enabling extensions written in any language. A subprocess plugin can call back into DMART mid-request to read and write entries, run queries, send email or broadcast on a channel. See [Plugins](/plugins).
+Event-driven plugin architecture built around two C# interfaces: `IApiPlugin` (new endpoints mounted at `/{shortname}`) and `IHookPlugin` (before/after action interceptors). Beyond managed C# plugins, DMART also loads **subprocess plugins** from `~/.dmart/plugins` — crash-safe executables speaking JSON-lines over stdin/stdout — enabling extensions written in any language. A subprocess plugin can call back into DMART mid-request to read and write entries, run queries, send email or broadcast on a channel; the callbacks that read or write directly, send email or broadcast are held to the `capabilities` list in its `config.json`, when it has one. See [Plugins](/plugins).
 
 ## Request Flow
 
@@ -183,7 +183,6 @@ REST-like and resource-oriented. Key routers:
 
 - **`/public`**: Anonymous access: public reads, plus form submissions and uploads into the spaces and schemas an instance allows (`ALLOWED_SUBMIT_MODELS`). Anything created anonymously starts inactive.
 
-- **`/qr`**: QR code endpoints (mapped, not implemented yet; they answer 501).
 
 - **`/info`**: System information, manifest, metrics and the access report (`/info/access`, see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)), for global admins (except `/info/me`).
 
@@ -195,7 +194,7 @@ REST-like and resource-oriented. Key routers:
 
 - **`/oidc`**: OpenID Connect provider and OAuth 2 server for services, with discovery at `/.well-known/openid-configuration`, token introspection at `/oidc/introspect`, and an integration client's secrets at `/oidc/clients/{client_id}/secrets`. Requires `OIDC_ISSUER`; off by default.
 
-- **`/docs`**: Swagger UI and OpenAPI schema (`/docs/openapi.json`).
+- **`/docs`**: a read-only viewer of the OpenAPI document (`/docs/openapi.json`), off unless `ENABLE_API_DOCS=true` or outside production.
 
 ## 6. Data Asset Management
 
@@ -239,7 +238,7 @@ Several dmart processes may share one PostgreSQL database, for example behind a 
 - **Schema steps that block no one:** on PostgreSQL, schema initialization builds a missing index `CONCURRENTLY`, and adds a missing `query_policies` check constraint without scanning the table, then validates it, so neither blocks reads or writes. Adding the constraint takes a brief lock that gives up after 2 seconds and leaves the constraint to the next start. A start with nothing to add takes no table lock, so restarting one node does not hold up another's requests. Both run before the node starts serving, and on a large `entries` table they take a while. An index build that fails leaves the node working without that index, and the next start builds it again.
 - **Telling nodes apart:** each node names its database sessions `dmart@<host>`, the `application_name` in `pg_stat_activity` (see [Session name](/settings#postgresql-connection)).
 - **Signing keys:** each node makes its own and registers its public half in the database, so the nodes verify each other's tokens with nothing copied between them (see [Keys](/settings#keys)). The authenticator apps' key, `KEYS_DIR/totp-key`, is the exception: every node needs the same file.
-- **After a rollback:** after rolling back and upgrading again, or restoring a database taken before the upgrade, delete the `query_policies_v2` row from `maintenance_runs`, or run [`dmart update_query_policies --all-tables`](/cli#12-update_query_policies).
+- **After a rollback:** after rolling back and upgrading again, or restoring a database taken before the upgrade, delete the `query_policies_v3` row from `maintenance_runs`, or run [`dmart update_query_policies --all-tables`](/cli#12-update_query_policies).
 
 Each process keeps some state to itself:
 

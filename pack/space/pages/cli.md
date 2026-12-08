@@ -6,7 +6,7 @@
 dmart [subcommand] [options]
 ```
 
-With no subcommand, `dmart` prints its help; an unknown subcommand exits with status 1. Configuration is resolved once at startup from `$BACKEND_ENV` (or `$DMART_ENV`) → `~/.dmart/config.env` → `/etc/dmart/config.env`, then overlaid with environment variables. A `./config.env` in the current directory is never read.
+With no subcommand, `dmart` prints its help; an unknown subcommand exits with status 1. Configuration is resolved once at startup from `$BACKEND_ENV` (or `$DMART_ENV`) → `~/.dmart/config.env` → `/etc/dmart/config.env`, then overlaid with environment variables. A `./config.env` in the current directory is never read. A `$BACKEND_ENV` that names a file DMART may not use (another user may write it, or it cannot be read) stops every subcommand with status 1. A command run after an upgrade, before the upgraded server has started, can fail on a column the release adds; it then says to start the server once or run `dmart migrate`, and to run the command again. It changes no schema itself.
 
 **Global options** (any subcommand): `--no-color`, or `--color=always|never|auto` (default `auto`: color only on a terminal, and only when `NO_COLOR` is unset).
 
@@ -73,7 +73,7 @@ Loads a zip or folder export into the database. By default, existing rows are sk
 
 - `--type=zip|fs`: say what the source is instead of letting DMART infer it.
 
-- `--space=NAME --subpath=PATH`: drop a folder of content into an existing space at that subpath.
+- `--space=NAME --subpath=PATH`: drop a folder of content into an existing space at that subpath. A user, role, group, permission or space record in the folder stops the import.
 
 - `--spaces=a,b`: import only these spaces from a folder of spaces.
 
@@ -91,7 +91,7 @@ Loads a zip or folder export into the database. By default, existing rows are sk
 
 `--fast-parallelism` needs `--fast`. `--resume`, the work-lists, `--spaces`, `--space`/`--subpath` and `--drop-indexes` need a folder source.
 
-Entries of a space the instance does not have are refused, so create the space before loading one folder's archive. When rows of a zip or folder fail, the command exits with status 2 and writes their details to a `<source>.import-failures-<time>.jsonl` file beside the source; a Parquet load that loses rows, or fails its check, exits with status 1.
+Entries of a space the instance does not have are refused, so create the space before loading one folder's archive. When rows of a zip or folder fail, the command exits with status 2 and writes the first 1,000 of their details to a `<source>.import-failures-<time>.jsonl` file beside the source; a Parquet load that loses rows, or fails its check, exits with status 1.
 
 ```
 dmart import school.zip
@@ -168,7 +168,7 @@ dmart settings
 
 ### 8. passwd
 
-Sets the password for a user (Argon2-hashed), held to the same password rule as every other way of setting one (`regex.json`). The shortname may be passed positionally; the password is read from standard input (a prompt at a terminal), never the command line, so a script can pipe it in. It also reactivates and unlocks the account (`is_active` true, `attempt_count` 0), clears `force_password_change` as a reset by code does, and ends all of its sessions. No request sets a password, so this is how a bot account gets one, or any account on a server that cannot send a reset code. With the flag cleared, the MCP sign-in accepts the account, and so does the OpenID Connect one unless it is a bot; an admin signs in through the OpenID Connect form only with a security key or an authenticator app, and never through the MCP one (see [Account Types](/access-control#account-types)).
+Sets the password for a user (Argon2-hashed), held to the same password rule as every other way of setting one (`regex.json`). The shortname may be passed positionally; the password is read from standard input, never the command line, so a script can pipe it in. At a terminal it is typed twice and not shown; a mismatch exits with status 1. It also reactivates and unlocks the account (`is_active` true, `attempt_count` 0), clears `force_password_change` as a reset by code does, and ends all of its sessions. No request sets a password, so this is how a bot account gets one, or any account on a server that cannot send a reset code. With the flag cleared, the MCP sign-in accepts the account, and so does the OpenID Connect one unless it is a bot; an admin signs in through the OpenID Connect form only with a security key or an authenticator app, and never through the MCP one (see [Account Types](/access-control#account-types)).
 
 It sets the password of an account that exists, and exits with status 1 when there is none:
 
@@ -188,7 +188,7 @@ Runs the health checks on one space, or on every space when none is named (alias
 
 On the `management` space it also checks the access rows, as `dmart access report` does: `public_broad_grant`, `role_missing_permission`, `permission_missing_space`, `grant_at_space_root`, `empty_subpaths_grant`, `everyone_grant_in_management`, `management_admin_only` and `broad_user_read` (see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)). With `hard`, each role `management_admin_only` names also says how many accounts not of type `admin` hold it, by account type: counts, no names.
 
-Each statement runs with no time limit, and rows are checked as they are read, so memory use follows the largest row rather than the size of the space. On a large space the check is still a long read, which on PostgreSQL holds back vacuum, so run it off-peak. `GET /managed/health` runs the same checks within `REQUEST_TIMEOUT`.
+A space's checks stop after five minutes, and a statement of the schema, content-type, media or folder checks after two; a space cut off prints an `error` in place of its counts. Rows are checked as they are read, so memory use follows the largest row rather than the size of the space. On a large space the check is still a long read, which on PostgreSQL holds back vacuum, so run it off-peak. `GET /managed/health` runs the same checks within `REQUEST_TIMEOUT`.
 
 ```
 dmart check
@@ -200,7 +200,7 @@ dmart check management hard
 
 Smoke-tests a running server over HTTP. It asks `/health/ready` first, and stops there with the server's reason (`database unreachable`, a directory replica not synced yet) when the server is not ready. Then it signs in, reads `/info/manifest` and prints the server's version, lists spaces, creates, queries, updates and deletes a test entry, and signs out. It signs in as `--admin` (default `ADMIN_SHORTNAME`, else `dmart`), which must be a global admin.
 
-Given no password (`--password`, `--password-stdin` or `DMART_PWD`), it signs in without one, as `dmart cli` does: a token signed as the server signs its own, with the node's key in `KEYS_DIR` (`JWT_SECRET` under `JWT_SIGNING_ALG=HS256`), with a session row it removes when it exits. That needs read access to config.env, the database, PostgreSQL or SQLite, and the key: run it as the account DMART runs as (`sudo -u dmart` for the packages), or set `KEYS_DIR` to the server's. It never creates a key. The token goes only to this host's own dmart: a `--url` (or `DMART_URL`) that is not a loopback address (`localhost`, `127.0.0.0/8`, `::1`) or the configuration's `LISTENING_HOST`:`LISTENING_PORT` is refused, with status 1, before any token is minted. Check another server with a password.
+Given no password (`--password`, `--password-stdin` or `DMART_PWD`), it signs in without one, as `dmart cli` does: a token signed as the server signs its own, with the node's key in `KEYS_DIR` (`JWT_SECRET` under `JWT_SIGNING_ALG=HS256`), with a session row it removes when it exits. That needs read access to config.env, the database, PostgreSQL or SQLite, and the key: run it as the account DMART runs as (`sudo -u dmart` for the packages), or set `KEYS_DIR` to the server's. It never creates a key. The token goes only to this host's own dmart: a `--url` (or `DMART_URL`) not on the configuration's `LISTENING_PORT`, at a loopback address (`localhost`, `127.0.0.0/8`, `::1`) or `LISTENING_HOST`, is refused, with status 1, before any token is minted. Check another server with a password.
 
 - `--ready-only`: only the readiness check — no sign-in, and no database access from this host.
 
@@ -231,7 +231,7 @@ dmart fix-folder-rendering school --apply
 
 Recomputes `query_policies` and updates rows whose stored value drifted (e.g. owner / is_active changed outside the write path). Entries only, unless `--all-tables` is given. With `--all-tables` it also marks as done the rewrite the server otherwise runs in the background after an upgrade that changes these values, so a large instance can do that work in a maintenance window instead.
 
-That record is a `query_policies_v2` row in the `maintenance_runs` table. After rolling back and upgrading again, or restoring a database taken before the upgrade, it no longer holds: delete that row so the next start redoes the rewrite, or run `dmart update_query_policies --all-tables`.
+That record is a `query_policies_v3` row in the `maintenance_runs` table. After rolling back and upgrading again, or restoring a database taken before the upgrade, it no longer holds: delete that row so the next start redoes the rewrite, or run `dmart update_query_policies --all-tables`.
 
 ```
 dmart update_query_policies
@@ -267,9 +267,15 @@ Moves an LDAP directory (`slapcat` output) into DMART's users. A dry run by defa
 
 - **SSH keys:** a person's `sshPublicKey` and `gitSshPublicKey` values become [keys](/api-docs#ssh-keys) for git alone; their owner turns servers on from their profile. A value that is not a key DMART accepts, a key an earlier entry has, and any past 20 are left out, with a note; a key left out past an account's 20 stays free for a later entry that has it. An account whose keys include one another account holds gets none of them, and with `--update` a deleted account gets none either. The run reports each and exits with code 2.
 
+- **Left out, with exit code 2:** `dmart`, reserved names, names in `DIRECTORY_FEED_READERS`, and a service not listed in `LDAP_SERVICE_ACCOUNTS` or `LDAP_SSH_READERS`, unless `--allow-service-bots`.
+
+- **Contact email** is stored unverified unless `--trust-contact-emails`. An invalid mail, alias or mobile number is dropped with a note.
+
+- **Existing groups** that are inactive, own records, carry an ACL or `grantable_by`, or are named in one, get no imported accounts unless `--allow-existing-groups=g1,g2` names them.
+
 - `--apply`: write.
 
-- `--update`: also update accounts that already exist: their directory fields and password, and their SSH keys when the entry has any, where a key the account had keeps its name and uses. An existing account keeps its uuid.
+- `--update`: also update accounts that already exist: their directory fields and password, and their SSH keys when the entry has any, where a key the account had keeps its name and uses. An existing account keeps its uuid, and its `is_active` when the entry has no `isActive`; a changed password ends its sessions. An account of type `admin`, one holding a global admin's role, or a deleted one is not updated, and the run exits with code 2.
 
 ```
 dmart import-ldif directory.ldif
@@ -314,7 +320,7 @@ dmart init
 
 Interactive CLI client for talking to a running DMART server: a REPL, a single command, or a script.
 
-It reads `cli.ini` (the first of `$DMART_CLI_CONFIG`, `./cli.ini` and `~/.dmart/cli.ini`, refused unless only its owner has access, as with mode 0600), overridden by `DMART_URL`, `DMART_SHORTNAME` and `DMART_PASSWORD`. With no password from either, it signs in where the server runs: it signs a token as the server does, with the node's key in `KEYS_DIR` (`JWT_SECRET` under `JWT_SIGNING_ALG=HS256`), with a session row in the database that it removes when it exits, and, given no URL, talks to that configuration's own server (`LISTENING_HOST`:`LISTENING_PORT`, a wildcard host read as 127.0.0.1). That needs read access to config.env, the database and the key, so run it as the account DMART runs as (`sudo -u dmart` for the packages); the key is never created here. A URL it is given (`URL` in `cli.ini`, or `DMART_URL`) must be that server too: a loopback address (`localhost`, `127.0.0.0/8`, `::1`) or that listen address. Any other is refused, with why and status 1, before a token is minted; sign in there with a password.
+It reads `cli.ini` (`$DMART_CLI_CONFIG`, else `~/.dmart/cli.ini`, never the current directory's; refused when it is a symbolic link or anyone but its owner has access, as with mode 0600), overridden by `DMART_URL`, `DMART_SHORTNAME` and `DMART_PASSWORD`. With no password from either, it signs in where the server runs: it signs a token as the server does, with the node's key in `KEYS_DIR` (`JWT_SECRET` under `JWT_SIGNING_ALG=HS256`), with a session row in the database that it removes when it exits, and, given no URL, talks to that configuration's own server (`LISTENING_HOST`:`LISTENING_PORT`, a wildcard host read as 127.0.0.1). That needs read access to config.env, the database and the key, so run it as the account DMART runs as (`sudo -u dmart` for the packages); the key is never created here. A URL it is given (`URL` in `cli.ini`, or `DMART_URL`) must be that server too: on `LISTENING_PORT`, at a loopback address (`localhost`, `127.0.0.0/8`, `::1`) or `LISTENING_HOST`. Any other is refused, with why and status 1, before a token is minted; sign in there with a password. A token it signs lasts 15 minutes at most.
 
 `dmart cli c <space> [/subpath] <command>` runs the command in that folder, as if you had switched and `cd`'d there. A space is named exactly, or by a prefix only one space has; an unknown or ambiguous name exits with status 1 and runs nothing. `switch`, `cd @space` and `ls @space` likewise refuse such a name rather than carry on in the current space. `ls` lists the folder's own entries (up to `QUERY_LIMIT` from `cli.ini`, 100 by default), not those of the folders below, and `cd`, `cat`, `print` and `rm` look names up in that listing. `--json` prints data only.
 
@@ -424,7 +430,7 @@ sudo dmart mark-verified jdoe --msisdn
 
 ### 25. second-factor reset
 
-Removes an account's security keys, authenticator app, key-only sign-in and recovery codes, and ends its sessions, for an account that has lost every key and has no recovery code left, where no global admin can reset it (see [Security Keys and Passkeys](/api-docs#security-keys-and-passkeys)). Like `mark-verified`, it reads the server's `config.env` and database, so only whoever runs the server can use it, and it records a history row by `dmart`. An unknown account exits with status 1. The account then signs in with its password, as before it added a key.
+Removes an account's security keys, authenticator app, key-only sign-in and recovery codes, takes the `servers` use off its SSH keys (removing a key kept for servers alone), and ends its sessions, for an account that has lost every key and has no recovery code left, where no global admin can reset it (see [Security Keys and Passkeys](/api-docs#security-keys-and-passkeys)). Like `mark-verified`, it reads the server's `config.env` and database, so only whoever runs the server can use it, and it records a history row by `dmart`. An unknown account exits with status 1. The account then signs in with its password, as before it added a key.
 
 ```
 sudo dmart second-factor reset jdoe
@@ -432,7 +438,7 @@ sudo dmart second-factor reset jdoe
 
 ### 26. index
 
-Adds, drops or lists an index for range searches on one payload field, `@payload.body.x:[low high]`, which otherwise read every row of the space. The index is on the space and the value the range compares, spelled as the server compiles the range, so one index serves that field in every space and folder. Numeric by default: rows where the field holds a JSON number. `--text` indexes its text instead, for ranges of strings such as ISO dates. The field is named as a search names it, with no array or wildcard step. On PostgreSQL it holds only the rows that have the field, and is built `CONCURRENTLY`: writes go on while it builds, which takes minutes on millions of rows. Every write of an entry then also updates it. It serves ranges only: write a one-sided limit as a range with a far bound (`[1700000000000 9999999999999]`), because `>` and `<` compile to a form no index serves. The indexes are named `dmart_ix_*`; `list` shows them, and one an interrupted build left invalid, which `add` drops and builds again.
+Adds, drops or lists an index for range searches on one payload field, `@payload.body.x:[low high]`, which otherwise read every row of the space. The index is on the space and the value the range compares, spelled as the server compiles the range, so one index serves that field in every space and folder. Numeric by default: rows where the field holds a JSON number. `--text` indexes its text instead, for ranges of strings such as ISO dates. The field is named as a search names it, with no array or wildcard step: `payload.` and 1 to 16 keys, each starting with a letter or `_`, holding only letters, digits, `_` and `-`, at most 64 characters. On PostgreSQL it holds only the rows that have the field, and is built `CONCURRENTLY`: writes go on while it builds, which takes minutes on millions of rows. Every write of an entry then also updates it. It serves ranges only: write a one-sided limit as a range with a far bound (`[1700000000000 9999999999999]`), because `>` and `<` compile to a form no index serves. The indexes are named `dmart_ix_*`; `list` shows them, and one an interrupted build left invalid, which `add` drops and builds again.
 
 ```
 dmart index add payload.body.created_at_epoch

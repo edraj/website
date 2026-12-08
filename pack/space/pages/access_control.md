@@ -16,7 +16,7 @@ The access control logic is centralized in the `PermissionService` class. Data m
 
 **ACL** Optional list embedded in a Resource that grants specific users specific actions, or denies them, before standard RBAC is consulted.
 
-**Global admin** An account holding an active permission over `__all_spaces__` / `__all_subpaths__` that grants `create` and `update` on every resource type (or at least on users, roles, permissions and groups), with no conditions, field limits or row filter. The bootstrapped `super_manager` permission is one. Only an account of type `admin`, the built-in `dmart`, an exempt account, or one holding that permission through an exempt role can be a global admin, since nobody else's grants reach users, roles, permissions and groups (see [The Management Space](#the-management-space)). Several rules below leave a decision to a global admin alone.
+**Global admin** An account holding an active permission over `__all_spaces__` / `__all_subpaths__` that grants `view`, `create`, `update` and `delete` on every resource type (or at least on users, roles, permissions and groups), with no conditions, field limits or row filter. The bootstrapped `super_manager` permission is one. Only an account of type `admin`, the built-in `dmart`, an exempt account, or one holding that permission through an exempt role can be a global admin, since nobody else's grants reach users, roles, permissions and groups (see [The Management Space](#the-management-space)). Several rules below leave a decision to a global admin alone.
 
 ## The Authorization Algorithm
 
@@ -57,7 +57,7 @@ Before evaluating roles, the system checks if the specific resource instance has
 ] }
 ```
 
-- **Logic:** The first entry naming the user that lists the requested action decides. If it lists the action in `denied`, access is **refused at once**, whatever the user's roles allow, owner or not. If it lists it in `allowed_actions`, access is **granted at once**, and no grant's conditions, field limits or row filter apply.
+- **Logic:** Every entry naming the user counts. If any of them lists the requested action in `denied`, access is **refused at once**, whatever another entry or the user's roles allow, owner or not. Otherwise, if one lists it in `allowed_actions`, access is **granted at once**, and no grant's conditions, field limits or row filter apply. A request that names one user in several entries stores them as one.
 
 - **Note:** ACLs are checked _before_ Roles, so a `denied` entry overrides any role. Only a global admin is exempt from a deny, so whoever writes an ACL cannot shut one out. A write a deny refuses answers as one of a record that is not there wherever the record's address alone would admit it and the caller cannot read the record; a caller that can read it is refused `NOT_ALLOWED` (see [What a Refusal Says](#what-a-refusal-says)).
 
@@ -69,13 +69,13 @@ Before evaluating roles, the system checks if the specific resource instance has
 
 If no ACL decides, the system compiles the user's effective permissions.
 
-- **Source:** the user's Roles, plus the implicit `logged_in` role for every signed-in user. Inactive roles and permissions are skipped. The anonymous user also gets the `world` permission, once it holds at least one role. What these reach in the management space is then limited (see [The Management Space](#the-management-space)).
+- **Source:** the user's Roles, plus the implicit `logged_in` role for every signed-in user. Inactive roles and permissions are skipped. The anonymous user also gets the `world` permission, once it holds at least one active role. What these reach in the management space is then limited (see [The Management Space](#the-management-space)).
 
 - **Defaults:** A new install creates an empty `logged_in` role (attach a permission to it to grant it to every signed-in user, anywhere but the management space), and an inactive, credential-less `anonymous` user holding a `world` role. Its `world` permission grants nothing until its `subpaths` are filled in; it then lets anonymous callers `view` and `query` active `content`, `folder`, `media`, `json`, `schema` and `comment` records there. Later starts never change these rows once they exist.
 
 - **The sample seed** (`dmart seed`) fills `logged_in` with grants, three of them on each user's own tree in the `personal` space. `access_personal` reaches the records inside the user's `private`, `protected`, `public`, `messages`, `inbox` and `notifications` folders (`personal:/people/<me>/…`): content, folders, media, tickets, comments and the like, but no users, roles, groups or permissions. `own_personal_folders` gives the user its own folder, `people/<me>`, and every folder beneath it: folders only, `query`, `view`, `create`, `update` and `delete`, nothing in another user's tree. `own_personal_root` lists the user's own folder in `personal:/people`: folders only, `query` and `view` under `own`, read-only so that nobody creates folders beside their own. The folders made for a new account belong to the account, whoever created it (see [resource_folders_creation](/plugins)), so `own_personal_root` lists them. Without `--force`, `dmart seed` leaves a role or permission that already exists as it is, so an install seeded before these grants existed adds them to its `logged_in` role by hand.
 
-- **Storage:** Permissions are stored in the SQL database for fast lookup. Each server caches a user's resolved permissions for `AUTHZ_CACHE_TTL` seconds (60 by default); writing a role, group or permission clears that server's cache at once, and `GET /managed/reload-security-data` clears it by hand.
+- **Storage:** Permissions are stored in the SQL database for fast lookup. Each server caches a user's resolved permissions for `AUTHZ_CACHE_TTL` seconds (60 by default); writing a role, group or permission clears that server's cache at once, and `GET /managed/reload-security-data` clears it by hand. `AUTHZ_CACHE_TTL=0` turns the cache off.
 
 ### 3. Contextual Conditions
 
@@ -171,10 +171,10 @@ These are the values DMART checks for. Other strings in `actions`, `conditions` 
 | `query` | Search / list entries via the `/query` endpoint. |
 | `create` | Create a new entry. |
 | `update` | Modify an existing entry's metadata or payload, or set its ACL (`update_acl`). |
-| `delete` | Remove an entry. |
+| `delete` | Remove an entry. Deleting a folder takes `delete` on every entry and attachment below it too, a global admin aside; one refused is `NOT_ALLOWED`, and nothing is deleted. |
 | `attach` | Not checked by the server. Adding an attachment (comment, media, reaction, relationship) needs `create` on the attachment's own resource type at the entry's path. Reading one needs `view` or `query` on that type, and fetching one also needs `view` on the record it hangs off (see [Row Filters](#row-filters)). |
 | `assign` | Change an entry's owner or owner group (the `assign` request). Also what changing an attachment's owner group takes, and what a create takes to name an owner group its creator is not in. |
-| `move` | Not checked by the server. A move needs `update` on the source and `create` at the destination. |
+| `move` | Not checked by the server. A move needs `update` on the source and `create` at the destination. Moving a folder takes them for every entry and attachment below it too, a global admin aside; one refused is `NOT_ALLOWED`, and nothing is moved. |
 | `progress_ticket` | Advance a ticket through its workflow states. |
 | `lock` | Place a lock on an entry to block concurrent edits. `update` allows it too. |
 | `unlock` | Release a lock another user holds. A holder releases its own lock without it. |
@@ -231,7 +231,7 @@ A permission's `filter_fields_values` is a search, written in the [query syntax]
 
 - **Cost.** A caller admitted by a grant with no filter, an ACL allow, or global admin rights runs no row-filter query. A caller held to filters runs one per record judged, and one more for what a create or update would leave.
 
-- **Attachments and history** follow the record they hang off: they are listed, and an attachment is read, only where that record would be. A grant's row filter narrows that record, not its attachments. An attachment's update, delete or change of owner group holds that record to the filters of the action's grants in the same way: a record they hide, or one that cannot be found, takes the attachment with it, answered as missing to a caller that cannot read the attachment and refused `NOT_ALLOWED` to one that can. Creating an attachment is judged at its own address.
+- **Attachments and history** follow the record they hang off: they are listed, and an attachment is read, only where that record would be. A grant's row filter narrows that record, not its attachments. An attachment's update, delete or change of owner group holds that record to the filters of the action's grants in the same way: a record they hide, or one that cannot be found, takes the attachment with it, answered as missing to a caller that cannot read the attachment and refused `NOT_ALLOWED` to one that can. Creating an attachment is judged at its own address. For a caller whose grants on the record it would hang off carry a row filter, that record must also be one the caller can read: a create under a record the filters hide, or under an address two records share, is refused with `NOT_ALLOWED`.
 
 - **An attachment follows its record's ACL** on every read. Where the record it hangs off denies the caller `view` or `query` in its ACL, the attachment is refused: in listings, in `retrieve_attachments` on `/managed/entry` and `/public/entry`, on the payload routes, in an MCP download, in a [SQL query over datasets](/api-docs#sql-over-sqlite-datasets), and in WebSocket and MCP event notices. So is an attachment whose record's address two records share (a role created at `/users` under a user's name, say). A global admin is exempt, as from any deny.
 
@@ -239,7 +239,7 @@ A permission's `filter_fields_values` is a search, written in the [query syntax]
 
 - **Fetching an attachment needs `view` on its record**, with that grant's conditions and row filter, whatever the record's type: an entry's media, an attachment of a folder, a file on a user record. This holds on the payload routes, in `retrieve_attachments`, in an MCP download and for live notices. A listing asks only `query` on the record, so a reader with `query` on `content` and `view` on `media` sees an entry's media listed, and is answered not found when it fetches one.
 
-- **History needs a `history` grant**, on top of reading the record. A diff holds a record's old values, even ones since removed from it, so a history query and MCP's `dmart_history` take a grant with `view` or `query` on the `history` type at the folder queried or above it; a query at a space's root needs the grant at the root. Without one, the query returns nothing, with no error. The events feed shows an event without one, but not the old and new values of its change, and its search does not reach them.
+- **History needs a `history` grant**, on top of reading the record. A diff holds a record's old values, even ones since removed from it, so a history query and MCP's `dmart_history` take a grant with `view` or `query` on the `history` type at the folder queried or above it; a query at a space's root needs the grant at the root. Without one, the query returns nothing, with no error. The events feed shows an event without one, but not the old and new values of its change, and its search does not reach them. The `history` grant's conditions narrow it: under `own` it reads the history of the records the caller owns, under `own_group` of those its groups own, and under `is_active` of active records only; in the events feed, the old and new values show only for those records.
 
 - **Folders and spaces** are not held to a row filter. A filter narrows the records in a folder, and the folder is their container.
 
@@ -302,7 +302,7 @@ Both exemptions are comma-separated shortnames in `config.env`, empty by default
 | Section | What it holds |
 |---|---|
 | `settings` | The settings that decide who may sign up or sign in and what the public reaches, such as `sign_up_open` (`IS_REGISTRABLE` with at least one channel), `allowed_submit_models`, `registration_email_domains`, `email_contact_only_roles` and the two exemptions, and whether Google, Facebook and Apple sign-in are set up. No secret is shown. |
-| `public` | The anonymous account's roles, and the permissions anonymous callers reach through them (with `world` once it holds one). |
+| `public` | The anonymous account's roles, and the permissions anonymous callers reach through them (with `world` once it holds an active one). |
 | `signed_in` | The permissions every signed-in account reaches through `logged_in`. |
 | `roles`, `permissions`, `groups` | Each row's access fields, with a checksum of them. |
 | `spaces` | Each space, and whether it is active. |
@@ -326,7 +326,7 @@ dmart access report --compare access-approved.json
 | `everyone_grant_in_management` | A grant anonymous callers, `logged_in` or the sign-up default role hold in management, which reaches nothing there. |
 | `management_admin_only` | A role that is not exempt and reaches users, roles, permissions or groups, which therefore counts there only for admins. A grant that reaches only the caller's own record through `__current_user__` is left out, since it keeps working; an `own` grant is not, as an account never owns its own user record. `hard` counts the holders it limits by type, leaving out admins, `dmart` and the exempt accounts. `super_admin` shows here unless it is exempt. |
 | `broad_user_read` | A grant that reads every user record: `query` or `view` on users with no condition, row filter or restricted field. A leak of the user list takes this shape. |
-| `public_broad_grant` | A permission anonymous callers or every signed-in account reach that names `__all_spaces__`, `__all_subpaths__` or a space's root, or the `user`, `role`, `permission`, `group` or `history` type. |
+| `public_broad_grant` | A permission anonymous callers or every signed-in account reach that names `__all_spaces__`, `__all_subpaths__` or a space's root, or the `user`, `role`, `permission`, `group` or `history` type, or no type at all (every type). |
 | `role_missing_permission` | A role naming a permission that does not exist. |
 | `permission_missing_space` | A permission naming a space that does not exist. |
 | `grant_at_space_root` | An active grant at a space's root, which lists the whole space. |
@@ -494,6 +494,8 @@ A role, group or permission takes the same request, with `resource_type` `role`,
 
 User managers are also held to these rules there. A global admin is held to none of them.
 
+- **Account types.** A request that sets `type` to `bot` takes a global admin, even when the account already is a bot. Setting it to `admin` takes a global admin or an active admin account.
+
 - **Giving roles and groups.** A role may be given to a user only by someone holding a role its `grantable_by` lists, and a group only by a member of a group its `grantable_by` lists. A role or group that is inactive, missing (a name with no `role` or `group` record), or has no `grantable_by` is a global admin's to give. Holding a role does not by itself let you give it.
 
 - **What roles and permissions grant.** Setting a role's `permissions` or `grantable_by`, a group's `grantable_by`, or a permission's `subpaths`, `resource_types`, `actions`, `conditions`, `restricted_fields`, `allowed_fields_values` or `filter_fields_values` takes a global admin, as does switching a role, group or permission back on.
@@ -513,7 +515,7 @@ User managers are also held to these rules there. A global admin is held to none
 | `web` | A password, or a one-time code. With `WEB_DEVICE_OTP` on, a password or Google, Facebook or Apple sign-in works only from the account's trusted browser (see [Trusted Browser](#trusted-browser-web_device_otp)). |
 | `mobile` | As `web`, naming its device in `device_id` on every sign-in (or in an `X-DeviceId` header, when the body has none); one that names none is refused (`INVALID_DATA`, 402). A password or provider sign-in from a device other than the account's trusted one, or while it has none (its very first sign-in included), is asked for a code (`OTP_NEEDED`, 115), and the sign-in by code then trusts that device. |
 | `bot` | For integrations. Never locked by failed attempts and outside the session limit; its token works until it expires or is ended by a sign-out. |
-| `admin` | A password **and** a one-time code, both checked, or once it has a security key or an authenticator app, the password and that in the code's place. Never through Google, Facebook, Apple, an LDAP bind or the MCP sign-in form, and through the OpenID Connect one only with a key or app. With `ADMIN_IP_ALLOWLIST` set, served only from those addresses, at sign-in and on every request. |
+| `admin` | A password **and** a one-time code, both checked, or once it has a security key or an authenticator app, the password and that in the code's place. Never through Google, Facebook, Apple, an LDAP bind or the MCP sign-in form, and through the OpenID Connect one only with a key or app. An account that holds a global admin's grant, whatever its type (the built-in `dmart` included), is refused as an admin is at an LDAP bind, the MCP sign-in form and `/oauth/token`. With `ADMIN_IP_ALLOWLIST` set, served only from those addresses, at sign-in and on every request. |
 
 The type grants no permissions; roles do. What it decides is whether grants on users, roles, permissions and groups count: for an `admin` account they do, and for other types only through an exemption, the built-in `dmart` aside (see [The Management Space](#the-management-space)). An admin account needs a phone or an email for its codes, which `/managed/request` enforces. It creates an admin without a password and with `force_password_change` on, so the admin sets its first password with a reset code sent there. Such an admin can be updated before its first reset, so a mistyped phone or email is corrected before the code goes out; what `/managed/request` refuses is making an existing account that has no password an admin. Making an account an admin ends its sessions. An admin resets its password by code only while a global admin, or the active admin that owns the account, has set `force_password_change` on it; the reset clears it. The built-in `dmart` account is held at every start to `ADMIN_USER_TYPE`: `web` (the default) or `admin`.
 
@@ -575,7 +577,7 @@ Two settings limit what a user's own email may be and do (see [Settings](/settin
 
 ### Lockout
 
-Wrong passwords and codes, an authenticator app's included, add to one counter per account: at sign-in, at password reset, on a profile password change, at `/user/validate_password`, on an email or phone change at `/user/verify-contact`, at the MCP and OpenID Connect sign-in forms, on a change to the account's security keys or authenticator app, and on an LDAP bind. A refused key answer or recovery code does not count. At `MAX_FAILED_LOGIN_ATTEMPTS` (5) the account is locked and refuses even the right password, until no attempt has been made for `LOCKOUT_COOLDOWN_SECONDS` (900) or a user update carrying `unlock: true` lifts it.
+Wrong passwords and codes, an authenticator app's included, add to one counter per account: at sign-in, at password reset, on a profile password change, at `/user/validate_password`, on an email or phone change at `/user/verify-contact`, at the MCP and OpenID Connect sign-in forms, on a change to the account's security keys or authenticator app, on a self-delete that sends a password, and on an LDAP bind. A refused key answer or recovery code does not count. At `MAX_FAILED_LOGIN_ATTEMPTS` (5) the account is locked and refuses even the right password, until no attempt has been made for `LOCKOUT_COOLDOWN_SECONDS` (900) or a user update carrying `unlock: true` lifts it.
 
 The lock stops guessing at the password. Anyone who knows a username can keep it in force, so it does not shut the owner out: a one-time code sent to the account's own phone or email still signs it in and still resets its password. While the cool-down has not run out:
 
@@ -583,10 +585,10 @@ The lock stops guessing at the password. Anyone who knows a username can keep it
 |---|---|
 | Password sign-in: `/user/login` with a password, the MCP and OpenID Connect sign-in forms | Refused before the password is checked, the right one included (`USER_ACCOUNT_LOCKED`, 110, at `/user/login`). The attempt restarts the cool-down. |
 | Code sign-in: `/user/login` with `otp` | A right code signs in and clears the counter. A wrong code answers 110, is not counted again, and restarts the cool-down; the expired code itself answers `OTP_EXPIRED` (308). An admin still needs its password with the code, and a wrong one answers 110. |
-| `/user/otp-request` for `login` or `reset` | The code is sent as for any account; a deactivated or deleted one gets none. An admin gets no `login` code here, since only a password sign-in sends it, so a locked admin waits out the cool-down, or resets once a global admin or its owner has set `force_password_change`. |
+| `/user/otp-request` for `login` or `reset` | The code is sent as for any account; a deactivated or deleted one gets none. An admin gets no `login` code here, since only a password sign-in sends it, so a locked admin waits out the cool-down, or resets once a global admin or its owner has set `force_password_change`. An admin's codes are sent only to a request from inside `ADMIN_IP_ALLOWLIST`. |
 | `/user/otp-request` for `verify-contact` | Nothing is sent; the answer is the same 200. |
 | `/user/password-reset-confirm` | A right code sets the new password and clears the counter. A wrong code counts and answers `OTP_INVALID` (307); the expired code itself counts and answers `OTP_EXPIRED` (308). |
-| A password a session presents: `/user/validate_password`, `old_password` on `/user/profile`, `password` on `/user/verify-contact`, and the proof a change to the account's keys or app carries | Refused as locked; the password is not checked. |
+| A password a session presents: `/user/validate_password`, `old_password` on `/user/profile`, `password` on `/user/verify-contact` and on `/user/delete`, and the proof a change to the account's keys or app carries | Refused as locked; the password is not checked. |
 | LDAP bind | Refused as a wrong password is (`invalidCredentials`); the password is not checked. |
 | Key-only sign-in: `/user/login` with a key's answer alone | Not stopped: a key's answer is not a guess. |
 | `/oauth/token`, both grants | `invalid_grant`. |
@@ -596,7 +598,7 @@ Guesses at a code are capped by that code's own `MAX_OTP_VERIFY_ATTEMPTS`, lock 
 
 ### Sessions
 
-Each sign-in issues a token valid for `JWT_ACCESS_EXPIRES` (30 days) and records a session, and every request checks that the session is still there. Signing out ends it. An account keeps at most `MAX_SESSIONS_PER_USER` (5) sessions; a sign-in past that ends the oldest, and 0 means no limit. With `SESSION_INACTIVITY_TTL` set, a session unused for that many seconds ends. A bot keeps no session, so neither limit applies to it. A password change or reset ends the account's sessions while `LOGOUT_ON_PWD_CHANGE` is on (the default), and so do deactivating the account, making it an admin, switching it to or from `bot`, removing its last security key, and a reset of its keys by a global admin or `dmart second-factor reset`.
+Each sign-in issues a token valid for `JWT_ACCESS_EXPIRES` (30 days) and records a session, and every request checks that the session is still there. Signing out ends it. An account keeps at most `MAX_SESSIONS_PER_USER` (5) sessions; a sign-in past that ends the oldest, and 0 means no limit. With `SESSION_INACTIVITY_TTL` set, a session unused for that many seconds ends. A bot keeps no session, so neither limit applies to it. A password change or reset ends the account's sessions while `LOGOUT_ON_PWD_CHANGE` is on (the default), and so do deactivating the account, making it an admin, switching it to or from `bot`, removing its last security key or its authenticator app, and a reset of its keys by a global admin or `dmart second-factor reset`.
 
 ### An Account's History
 
@@ -605,7 +607,8 @@ An account's history (a [`history`](/query-search#history) query under `manageme
 - **Each sign-in**, by the account: `last_login`, from the previous sign-in's time to this one's, and `login_method`, from the previous sign-in's way to this one's: `password`, `code`, `password+code` (an admin), `password+key`, `password+app` or `password+recovery` (the password with a security key, an authenticator app's code or a recovery code), `key` ([key-only sign-in](/api-docs#key-only-sign-in)), `provider` (Google, Facebook or Apple) or `registration` (the sign-in that ends a self-registration). When the sign-in made a device the trusted one, `device_id`, masked `********`, with no `old` value for the account's first trusted device: the row says that it changed, never to what. When its code verified an address, `is_email_verified` or `is_msisdn_verified`.
 - **A password reset by code**, by the account: `password`, masked, with the verified flag and `force_password_change` it changed.
 - **`dmart mark-verified`**, by `dmart`: the flag it set.
-- **A reset of an account's keys:** `passkeys`, from the number of keys it removed to `0`. By the global admin who made it with `POST /user/passkeys/reset`, or by `dmart` for `dmart second-factor reset`.
+- **A reset of an account's keys:** `passkeys`, from the number of keys it removed to `0`. By the global admin who made it with `POST /user/passkeys/reset`, which also writes `totp` and `recovery_codes`, or by `dmart` for `dmart second-factor reset`.
+- **A change to its second factors**, by the account: `second_factor.passkey_enrolled` (the key's name), `second_factor.passkey_removed` (its id), `second_factor.totp` (`enrolled` or `removed`), `second_factor.recovery_codes` (`regenerated`) and `second_factor.key_only` (`enabled` or `disabled`), each with a `new` value only.
 - **A change to its [SSH keys](/api-docs#ssh-keys)** through `/user/ssh-keys`, by the account: `ssh_public_keys`, each key named by its fingerprint, name and uses (`SHA256:… "laptop" (git)`), so a rename shows too, as in a manager's edit that removes some.
 - **An import that overwrites the account** (`dmart import`, `/managed/import`, a pack install), by the account that ran it, `dmart` for the commands run on the host: what it changed. Roles, groups and permissions get the same row (see [History & alterations](/data-model#8-history--alterations)).
 

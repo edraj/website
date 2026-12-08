@@ -8,15 +8,15 @@ Most endpoints require authentication with a JWT bearer token, supplied either a
 
 **Header** `Authorization: Bearer <your_token>`
 
-**Cookie** `auth_token=<your_token>` — set by every sign-in as `HttpOnly; SameSite=Lax; Path=/` (plus `Secure` over HTTPS), with a `Max-Age` of `JWT_ACCESS_EXPIRES`. With `WEB_DEVICE_OTP` on, a sign-in by code to a web account also sets `dmart_device`, the browser's trusted-device token, the same way for 400 days (see [Trusted Browser](/access-control#trusted-browser-web_device_otp)). The auth cookie is accepted only on same-site requests (judged by the browser's `Sec-Fetch-Site`) or with an `X-Requested-With` header, unless `CSRF_PROTECT_COOKIE_AUTH=false`.
+**Cookie** `auth_token=<your_token>` — set by every sign-in as `HttpOnly; SameSite=Lax; Path=/` (plus `Secure` over HTTPS), with a `Max-Age` of `JWT_ACCESS_EXPIRES`. With `WEB_DEVICE_OTP` on, a sign-in by code to a web account also sets `dmart_device`, the browser's trusted-device token, the same way for 400 days (see [Trusted Browser](/access-control#trusted-browser-web_device_otp)). The auth cookie is accepted from the page's own origin (`Sec-Fetch-Site` `same-origin` or `none`), from another subdomain of the same site only on `GET`, `HEAD` and `OPTIONS`, never cross-site, and from a client that sends no `Sec-Fetch-Site` only with an `X-Requested-With` header, unless `CSRF_PROTECT_COOKIE_AUTH=false`. `/mcp` never takes it.
 
-**A browser front end must be on its backend's site**, the same registrable domain (`cat.example.com` and `api.example.com` are one site; `example.com` and `example.org` are two), because a browser sends a `SameSite=Lax` cookie only there. cxb and catalog authenticate by the cookie alone, so the `backend` in their `config.json` (see [Settings](/settings#loading-order)) must be blank (the page's own origin), a path such as `/dmart` (the API under the page's own origin), or a sibling subdomain, with the page's origin listed in `ALLOWED_CORS_ORIGINS`. A catalog on another site signs in, then is anonymous on every later call. A client on another site sends a bearer token instead.
+**A browser front end must be on its backend's site**, the same registrable domain (`cat.example.com` and `api.example.com` are one site; `example.com` and `example.org` are two), because a browser sends a `SameSite=Lax` cookie only there. cxb and catalog authenticate by the cookie alone, so the `backend` in their `config.json` (see [Settings](/settings#loading-order)) must be blank (the page's own origin) or a path such as `/dmart` (the API under the page's own origin). On a sibling subdomain, with the page's origin listed in `ALLOWED_CORS_ORIGINS`, they read but cannot write. A catalog on another site signs in, then is anonymous on every later call. A client on another site, or one on a sibling subdomain that writes, sends a bearer token instead.
 
 Tokens are obtained via `/user/login` (password or OTP), `/user/create` (self-registration signs the new user in), or through OAuth social login (Google, Facebook, Apple). A service gets one from the OpenID Connect provider as an [integration client](#a-services-own-token-client_credentials). With `ENABLE_MCP=true`, DMART also runs an **OAuth 2.1 Authorization Server** for automatic onboarding of MCP clients: discovery at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`, Dynamic Client Registration at `/oauth/register`, and `/oauth/authorize` and `/oauth/token`.
 
-Interactive API documentation is available as **Swagger UI** at `/docs`, with the raw OpenAPI schema at `/docs/openapi.json` (both served by ASP.NET Core).
+With `ENABLE_API_DOCS=true` (see [Settings](/settings)), a read-only viewer at `/docs` lists the routes, with the OpenAPI document at `/docs/openapi.json`. Unset, they are served only outside production.
 
-**Limits.** Every request runs under `REQUEST_TIMEOUT` (35 s by default) and is answered `504` when it runs out; WebSockets, `/mcp`, `/managed/import` and `/managed/export` have no such deadline. The sign-in, code and token routes, the routes that prove or change an account's security keys and authenticator app, and the anonymous write routes, are limited per client address by `AUTH_RATE_LIMIT_PER_MINUTE` (10 a minute), every `/public` route by `PUBLIC_RATE_LIMIT_PER_MINUTE` (600 a minute), and token introspection by `INTROSPECT_RATE_LIMIT_PER_MINUTE` (600 a minute); past any of them the answer is HTTP `429`. The routes that take a file accept up to `MAX_UPLOAD_SIZE_MB` (50 MB by default).
+**Limits.** Every request runs under `REQUEST_TIMEOUT` (35 s by default) and is answered `504` when it runs out; WebSockets, `/mcp`, `/managed/import` and `/managed/export` have no such deadline. The sign-in, code and token routes, the routes that prove or change an account's security keys, authenticator app and SSH keys, profile updates and self-deletion, WebSocket connections and tickets, short links, and the anonymous write routes are limited per client address by `AUTH_RATE_LIMIT_PER_MINUTE` (10 a minute). Every `/public` route and `/user/permissions` are limited by `PUBLIC_RATE_LIMIT_PER_MINUTE` (600 a minute), token introspection and the directory feed by `INTROSPECT_RATE_LIMIT_PER_MINUTE` (600 a minute), and `/mcp`, per signed-in user, by `MCP_RATE_LIMIT_PER_MINUTE` (120 a minute). Past any of them the answer is HTTP `429`, with `Retry-After`. The routes that take a file accept up to `MAX_UPLOAD_SIZE_MB` (50 MB by default).
 
 ## Common Data Structures
 
@@ -261,7 +261,7 @@ Sign-in and tokens:
 
 GET `/user/check-existing`
 
-Checks if a user with specific fields already exists. Open without a session, and rate-limited per address. Answers `attributes.unique`, and when something is taken, `attributes.field` names the first one found. A `shortname` that the username rule refuses (see `/user/create`) answers `unique: false` with `field: "shortname"` and a `message`, the rule's `username_hint` when one is set, so a sign-up form can say so before a code is sent.
+Checks if a user with specific fields already exists. Open without a session, unless `ALLOW_ANONYMOUS_CHECK_EXISTING=false` asks for one (`NOT_AUTHENTICATED`), and rate-limited per address. Answers `attributes.unique`, and when something is taken, `attributes.field` names the first one found. A `shortname` that the username rule refuses (see `/user/create`) answers `unique: false` with `field: "shortname"` and a `message`, the rule's `username_hint` when one is set, so a sign-up form can say so before a code is sent.
 
 **Query Params:** `shortname`, `msisdn`, `email` (all optional)
 
@@ -330,11 +330,11 @@ Ends the session of the token the request carries (the header's and the cookie's
 
 POST `/user/delete`
 
-Deletes the current user's account as `USER_DELETION_MODE` says (`soft` by default; see [Settings](/settings)). Under `hard` it deletes only the entries and attachments the account owns that a delete request from it could delete, and removes the account when nothing it owns is left. When records stay, the account is soft-deleted instead, and the answer carries `attributes.soft_deleted: true`, `attributes.records_kept` (how many stayed) and a `message`. A user who owns the management space cannot be hard-deleted (`CANNT_DELETE`). See [Deleting a user](/entity-lifecycle#deleting-a-user).
+Deletes the current user's account as `USER_DELETION_MODE` says (`soft` by default; see [Settings](/settings)). Under `hard` it deletes only the entries and attachments the account owns that a delete request from it could delete, and removes the account when nothing it owns is left. When records stay, the account is soft-deleted instead, and the answer carries `attributes.soft_deleted: true`, `attributes.records_kept` (how many stayed) and a `message`. A user who owns the management space cannot be hard-deleted (`CANNT_DELETE`). The body may carry the current `password`: a wrong one answers `INVALID_USERNAME_AND_PASS` (10) and counts toward the lockout, and a locked account is refused (`USER_ACCOUNT_LOCKED`). With `REQUIRE_STEP_UP_FOR_SELF_DELETE=true`, an account that has a password must send it (`MISSING_DATA`). The delete clears the `auth_token` cookie. See [Deleting a user](/entity-lifecycle#deleting-a-user).
 
 POST `/user/otp-request`
 
-Sends a one-time code. Body: one of `email`, `msisdn` or `shortname`, and a `purpose`: `login`, `reset`, `register` (for `/user/create`) or `verify-contact` (signed in only). A code works only for the purpose it was issued for. A code asked for by shortname goes to the account's first verified contact among the channels `OTP_SHORTNAME_CHANNELS` lists, else its first contact among them: by default its verified phone, else its verified email, else its phone, else its email. With `OTP_SHORTNAME_CHANNELS=none` a shortname is refused with `EMAIL_OR_MSISDN_REQUIRED` (207), and the caller names the phone or email. A `reset` may also name the account by its hosted mailbox in `email`; that code goes where a shortname's goes (in the default order under `none`), never to the mailbox, and `/user/password-reset-confirm` takes the same mailbox. Every well-formed request answers `200`, whether or not a code went out, so the answer says nothing about which addresses have accounts; a resend within `ALLOW_OTP_RESEND_AFTER`, or past `MAX_OTP_REQUESTS_PER_DAY`, sends nothing. The one exception turns on the address alone: a `register` code, or a `verify-contact` code for a new address, to an email outside `REGISTRATION_EMAIL_DOMAINS` answers `INVALID_DATA` with the allowed domains. An admin gets a `reset` code only while a global admin, or the admin that created the account, has set `force_password_change` on it; otherwise its own phone or email gets a notice saying so, and to ask one of them.
+Sends a one-time code. Body: one of `email`, `msisdn` or `shortname`, and a `purpose`: `login`, `reset`, `register` (for `/user/create`) or `verify-contact` (signed in only). A code works only for the purpose it was issued for. A code asked for by shortname goes to the account's first verified contact among the channels `OTP_SHORTNAME_CHANNELS` lists, else its first contact among them: by default its verified phone, else its verified email, else its phone, else its email. With `OTP_SHORTNAME_CHANNELS=none` a shortname is refused with `EMAIL_OR_MSISDN_REQUIRED` (207), and the caller names the phone or email. A `reset` may also name the account by its hosted mailbox in `email`; that code goes where a shortname's goes (in the default order under `none`), never to the mailbox, and `/user/password-reset-confirm` takes the same mailbox. Every well-formed request answers `200`, whether or not a code went out, so the answer says nothing about which addresses have accounts; a resend within `ALLOW_OTP_RESEND_AFTER`, or past `MAX_OTP_REQUESTS_PER_DAY`, sends nothing. The one exception turns on the address alone: a `register` code, or a `verify-contact` code for a new address, to an email outside `REGISTRATION_EMAIL_DOMAINS` answers `INVALID_DATA` with the allowed domains. An admin gets a `reset` code only while a global admin, or the admin that created the account, has set `force_password_change` on it; otherwise its own phone or email gets a notice saying so, and to ask one of them. It gets one only from inside `ADMIN_IP_ALLOWLIST`, too: from elsewhere the request sends nothing, and `/user/password-reset-confirm` answers `OTP_INVALID`.
 
 POST `/user/password-reset-confirm`
 
@@ -365,15 +365,19 @@ GET `/user/google/callback`, GET `/user/facebook/callback`
 
 Google and Facebook OAuth callbacks. A web sign-in must start at `/login`: a callback with a missing or mismatched `state` is refused. A sign-in sets the `auth_token` cookie and answers with the sign-in record (`access_token`, `type`, `roles`).
 
+GET `/user/apple/login`
+
+Starts a web sign-in with Apple: it sets an `apple_oauth_state` cookie (10 minutes) and redirects to Apple, which posts back to `APP_URL`'s `/user/apple/callback`. It needs `APPLE_OAUTH_CALLBACK` set.
+
 POST `/user/apple/callback`
 
-Apple OAuth callback (Apple posts the form). Takes a `code`, which DMART exchanges with Apple, or an `id_token`. A sign-in sets the `auth_token` cookie and redirects to `APPLE_OAUTH_CALLBACK`, with no token in the URL.
+Apple OAuth callback (Apple posts the form, and only Apple's origin is accepted). Takes a `code`, which DMART exchanges with Apple, or an `id_token`, each used once. A `state` that does not match the cookie is refused, so a web sign-in starts at `/user/apple/login`. A sign-in sets the `auth_token` cookie and redirects to `APPLE_OAUTH_CALLBACK`, with no token in the URL.
 
 POST `/user/google/mobile-login`, `/user/facebook/mobile-login`, `/user/apple/mobile-login`
 
 Sign in from a mobile app with a token the app got from the provider. Body: `token` (the ID token for Google and Apple, the access token for Facebook) and `device_id`, which a `mobile` account must send, in the body or an `X-DeviceId` header, as on `/user/login`.
 
-A provider sign-in only finds an existing account, by the provider's id or a verified email. It never creates one, and answers `401` when none matches. Accounts of type `admin` cannot sign in this way, nor can an account with a security key or an authenticator app (`SECOND_FACTOR_REQUIRED`, 116).
+A provider sign-in only finds an existing account, by the provider's id or a verified email. An account that has a password is found by email only once its own email is verified, and a provider's new email replaces the stored one only inside `REGISTRATION_EMAIL_DOMAINS` when that is set. It never creates one, and answers `401` when none matches. Accounts of type `admin` cannot sign in this way, nor can an account with a security key or an authenticator app (`SECOND_FACTOR_REQUIRED`, 116).
 
 ### Security Keys and Passkeys
 
@@ -382,6 +386,7 @@ A security key (a YubiKey, say) or a passkey (kept on a phone or a laptop) is an
 - **Who may add one.** Any account but a bot; with `PASSKEYS_FOR=admins`, only accounts of type `admin` (see [Settings](/settings#security-keys-and-authenticator-apps)).
 - **Where.** Only on a domain name over HTTPS, or `http://localhost`. A key belongs to the host of `APP_URL`, and on the OpenID Connect and MCP sign-in pages to the host of `OIDC_ISSUER`, unless `WEBAUTHN_RP_ID` names a parent domain the two share. Without such an address, adding a key answers `NOT_ALLOWED`.
 - **Kinds.** ES256 keys (YubiKeys and most passkeys) and RS256 keys (Windows Hello). Every use asks for the key's PIN or a fingerprint.
+- **How many.** At most 20 keys to an account, all domains together. Past that, `register-options` answers `NOT_ALLOWED` and `register` answers `SECOND_FACTOR_INVALID`.
 
 **Signing in** takes two requests to `/user/login`:
 
@@ -398,7 +403,7 @@ Once an account has a key or an authenticator app, nothing weaker signs it in:
 | Google, Facebook, Apple | `SECOND_FACTOR_REQUIRED` (116) |
 | The OpenID Connect and MCP sign-in pages | A second page after the password, asking for the key, the app's code or a recovery code |
 | A password reset by code | Works: it changes the password, and signing in still needs the key or app |
-| An LDAP bind | Works with the password, as before; admin accounts stay refused |
+| An LDAP bind | Works with the password, as before. Refused for an admin, an account holding a global admin's grant, one with `force_password_change` set, and one locked to a device |
 
 On the sign-in pages, the second page carries the username and a challenge the password step issued once the password checked out, never the password itself. It runs one script that DMART serves, with no inline code.
 
@@ -422,7 +427,7 @@ An account that signs in with its [key alone](#key-only-sign-in) proves a change
 | POST `/user/passkeys/remove` | Body: `id` and the proof. Removing the account's last key ends its sessions and turns key-only sign-in off, and with no app left, its recovery codes go too. While `ADMIN_PASSKEY_REQUIRED` is on, an admin keeps its last key. |
 | POST `/user/passkeys/recovery-codes` | Body: the proof. Ten new recovery codes, shown once; the old ones stop working. Only for an account with a key or an app. |
 | POST `/user/passkeys/key-only` | Body: `enabled` and the proof. [Key-only sign-in](#key-only-sign-in) on or off; on needs a key here. |
-| POST `/user/passkeys/reset` | Body: `shortname`. A global admin removes another account's keys, app, key-only sign-in and recovery codes, and ends its sessions; never its own. The reset goes on that account's [history](/access-control#an-accounts-history), by the admin. The answer says how many keys it `removed`. |
+| POST `/user/passkeys/reset` | Body: `shortname`, plus the admin's own proof (as for its own keys) when it has a key or an app, when it sends one, or under `REQUIRE_STEP_UP_FOR_PASSKEY_RESET=true`. A global admin removes another account's keys, app, key-only sign-in and recovery codes, takes `servers` off its SSH keys, and ends its sessions; never its own. The reset goes on that account's [history](/access-control#an-accounts-history), by the admin. The answer says how many keys it `removed`, whether the app went (`totp_removed`) and how many recovery codes went (`recovery_codes_removed`). |
 
 **Recovery codes** are ten letters and digits each, shown as `XXXXX-XXXXX`; case and dashes do not matter. Each signs in once, with the password, and the server logs it. An account that loses every key signs in with one, or a global admin resets its keys (above), or whoever runs the server does with [`dmart second-factor reset`](/cli#25-second-factor-reset).
 
@@ -450,7 +455,7 @@ An account with no key may use an app on its phone (Google Authenticator, Aegis,
 |---|---|
 | POST `/user/totp/begin` | Body: the proof (as for [keys](#security-keys-and-passkeys)). `setup_id`, `secret` and `uri`: `uri` is the `otpauth://` URI to show as a QR code, and `secret` the base32 key to type in by hand. The setup stays open ten minutes, and an app the account already has keeps working until the new one is confirmed. |
 | POST `/user/totp/confirm` | Body: `setup_id` and `code`, a code from the app. A mistyped one leaves the setup open for another try. An account that had no key or app comes away with ten recovery codes, shown once. |
-| POST `/user/totp/remove` | Body: the proof. With no key left either, the account's recovery codes go too. |
+| POST `/user/totp/remove` | Body: the proof. Ends the account's sessions, this one too. With no key left either, its recovery codes go, and its SSH keys stop opening servers. |
 
 Signing in, the right password answers `OTP_NEEDED` (115) with `{"factors": ["totp", "recovery"]}` in `error.info[0]`, and `/user/login` with the password and `totp` (or `recovery_code`) signs in. Each code signs in once, whichever server takes it, and a wrong one counts toward the lockout as a wrong password does. An admin's app takes the place of its one-time code, as a key does. The app lists the account under the host of `APP_URL`.
 
@@ -462,7 +467,7 @@ A phone offers an app the keys of a domain only when the domain names the app. W
 
 GET `/.well-known/assetlinks.json`
 
-For Android: each app's package and signing-certificate fingerprint, with the relations `delegate_permission/common.handle_all_urls` and `delegate_permission/common.get_login_creds`.
+For Android: each app's package and signing-certificate fingerprint, with the relation `delegate_permission/common.get_login_creds`, and `delegate_permission/common.handle_all_urls` too under `WEBAUTHN_ANDROID_HANDLE_ALL_URLS=true`.
 
 GET `/.well-known/apple-app-site-association`
 
@@ -477,7 +482,8 @@ A user keeps their SSH public keys in DMART, for git and for servers, which read
 - **A key** is one line as a `.pub` file holds it: `ssh-ed25519`, `ecdsa-sha2-nistp256`, `-nistp384` or `-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`, or `ssh-rsa` of 3072 to 16384 bits. A private key, options before the key, a certificate, more than one line, or a second key on the line is refused (`INVALID_DATA`). DMART keeps the type and the key alone as `key`, without the comment, with its `fingerprint` (`SHA256:…`, as `ssh-keygen -l` and sshd's log print it), a `name` (up to 60 characters; else the line's comment, else the key's type), its `uses` and `added_at`.
 - **`uses`** is `git`, `servers` or both, and `git` alone when left out. A key for git opens no server, and the other way round.
 - **At most 20** to an account, and **one account holds a key:** a key another account has is refused, and is free again once removed or its account deleted.
-- **A key that opens servers takes a second factor.** An account with no security key here and no authenticator app cannot add one or turn `servers` on (`NOT_ALLOWED`), nor can an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others).
+- **A key that opens servers takes a second factor.** An account with no security key here and no authenticator app cannot add one or turn `servers` on (`NOT_ALLOWED`), nor can an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others). When the account's last key and app go, by removal or a reset, `servers` is taken off each key, and a key for servers alone is removed.
+- **Bots and accounts with `force_password_change` set** cannot manage SSH keys (`NOT_ALLOWED`), and LDAP serves none of their keys.
 - **Every change carries the proof** a key's change does ([above](#security-keys-and-passkeys)): the password, with the key's answer or the app's code once the account has one.
 
 | Route | What it does |
@@ -559,7 +565,7 @@ Without a `search`, it lists the records under the subpath (and below it, unless
 
 POST `/managed/semantic-search`
 
-Natural-language (vector) search — embeds the query and returns the top-N most similar entries by cosine distance over `entries.embedding`. Requires the pgvector extension _and_ a configured embedding provider (`EMBEDDING_API_URL`); when either is missing it returns a clean `400` failure envelope. Each hit is checked as a read of that entry, and only the hits the caller may read are returned and counted in `matched`; a `space_name` the caller cannot read returns no matches. `limit` is clamped to a max of 100. Candidates are read nearest first, in at most three reads (three times the page, at least 100, then four times the last read) and 2,000 candidates in all, so a page can come back short when most of the nearest entries are hidden from the caller, and `matched` is a lower bound. A hit carries the entry's `displayname`, so a client can show it without reading the entry; its description and payload stay out.
+Natural-language (vector) search — embeds the query and returns the top-N most similar entries by cosine distance over `entries.embedding`. Requires the pgvector extension _and_ a configured embedding provider (`EMBEDDING_API_URL`); when either is missing it returns a clean `400` failure envelope. Each hit is checked as a read of that entry, and only the hits the caller may read are returned and counted in `matched`; a `space_name` the caller cannot read returns no matches. `limit` is clamped to a max of 100. `query` is at most 8,000 characters, and an unknown entry in `resource_types` is refused with `INVALID_DATA`. At most 8 embeddings run at once, and 2 for one caller; past that the answer is `LOCK_UNAVAILABLE`, to retry shortly. Candidates are read nearest first, in at most three reads (three times the page, at least 100, then four times the last read) and 2,000 candidates in all, so a page can come back short when most of the nearest entries are hidden from the caller, and `matched` is a lower bound. A hit carries the entry's `displayname`, so a client can show it without reading the entry; its description and payload stay out.
 
 **`"mode": "hybrid"`** also finds misspellings, parts of words and exact codes such as `8GB`, which a vector alone can miss. Besides the vector match, it runs the [plain-text search](/query-search#plain-text-search) of `/managed/query` as the caller, once for each typed word of three or more characters, or two with a digit, up to six words. Each side reads twice the `limit`, at least 20 and at most 100, and the rankings are merged by reciprocal rank fusion, so an entry found by both, or for more of the words, ranks higher. Each hit lists in `found_by` which side found it (`semantic`, `words`); one only the words found has no `similarity`. `matched` then counts the entries either side found. Hybrid needs `space_name` (`MISSING_DATA` without it). The default mode is `"vector"`, and any other value is refused with `INVALID_DATA`.
 
@@ -608,7 +614,7 @@ Global admins only. Returns the live progress of the current or last re-index ru
 
 POST `/managed/import`
 
-Imports data from a ZIP file. Body: `multipart/form-data` with `zip_file`, or the ZIP itself as the body. Global admins only. It is not cut off at `REQUEST_TIMEOUT`: it runs as long as the archive takes, and stops if the client hangs up. The answer counts what was inserted (`entries_inserted`, `users_inserted`, …), `skipped` and `failed_count`, and lists each failed row in `failed`. Rows of a space the instance does not have, and the archive does not create, are refused and reported with `"kind": "space-missing"`. Rows that already exist are replaced from the archive, and every record keeps the owner the archive names. A user, role, group or permission it replaces gets a history row of what changed, by the caller. The server's own `dmart import` command instead skips existing rows unless given `-r` (see [CLI](/cli)).
+Imports data from a ZIP file. Body: `multipart/form-data` with `zip_file`, or the ZIP itself as the body. Global admins only. It is not cut off at `REQUEST_TIMEOUT`: it runs as long as the archive takes, and stops if the client hangs up. The answer counts what was inserted (`entries_inserted`, `users_inserted`, …), `skipped` and `failed_count`, and lists failed rows in `failed`, the first 1,000 (`failed_truncated: true` past that). A user of type `admin`, in the archive or already there, is imported only by a global admin whose own account is of type `admin`; for anyone else its row fails. Rows of a space the instance does not have, and the archive does not create, are refused and reported with `"kind": "space-missing"`. Rows that already exist are replaced from the archive, and every record keeps the owner the archive names. A user, role, group or permission it replaces gets a history row of what changed, by the caller. The server's own `dmart import` command instead skips existing rows unless given `-r` (see [CLI](/cli)).
 
 POST `/managed/export`
 
@@ -616,7 +622,7 @@ Exports data based on a `Query` object, as a ZIP. Global admins only, and not cu
 
 POST `/managed/csv`, POST `/managed/csv/{space}`
 
-Exports query results as CSV, at most `MAX_QUERY_LIMIT` rows to a file. With `?preview=1` it answers, instead of the file, what the CSV for the same body would hold: `exported`, `total`, `limit`, `truncated`, the `reason` when it was cut short, and a `message`. `/managed/csv/{space}` also takes a saved query's record as its body. A [saved SQL query](#sql-over-sqlite-datasets) exports its own columns, with no preview, and any failure of one answers HTTP `400`.
+Exports query results as CSV, at most `MAX_QUERY_LIMIT` rows to a file. With `?preview=1` it answers, instead of the file, what the CSV for the same body would hold: `exported`, `total`, `limit`, `truncated`, the `reason` when it was cut short, and a `message`. `/managed/csv/{space}` also takes a saved query's record as its body. A [saved SQL query](#sql-over-sqlite-datasets) exports its own columns, with no preview, and any failure of one answers HTTP `400`. A query that fails, or that the caller may not run, answers its error (HTTP 400, 401 or 403) instead of a file. A file over 1,000 columns or 64 MiB is refused (`INVALID_DATA`). On `/managed/csv/{space}`, a query body naming another space is refused; one naming none takes the route's.
 
 PUT `/managed/progress-ticket/{space}/{subpath}/{shortname}/{action}`
 
@@ -631,28 +637,29 @@ Moves a ticket along its workflow: `{action}` names one of the transitions its w
 
 GET `/managed/payload/{resource_type}/{space}/{subpath}/{shortname}.{ext}`
 
-Gets the raw payload of a resource: an entry's payload body as JSON, or an attachment's file. JPEG, PNG, GIF and WebP images, PDF, MP3 and MP4, and plain text, Markdown and CSV are shown inline, and JSON is sent with no disposition. Any other type, SVG and HTML included, is sent as a download, and `?download=1` downloads any of them. Range requests are supported. The file name may also be `{shortname}.{schema}.{ext}`; the schema part is ignored. A payload that is not there and one the caller may not read both answer an empty `404`. Fetching an attachment needs `view` on the attachment and `view` on the record it hangs off, under that grant's conditions and row filters; it is refused too when that record's ACL denies the caller `view` or `query`. A reader with `query` on the record and `view` on the attachment sees the attachment listed, and cannot fetch it.
+Gets the raw payload of a resource: an entry's payload body as JSON, or an attachment's file. JPEG, PNG, GIF and WebP images, a PDF whose file starts with `%PDF-`, MP3 and MP4, and plain text, Markdown and CSV are shown inline, and JSON is sent with no disposition. Any other type, SVG and HTML included, is sent as a download, and `?download=1` downloads any of them. Range requests are supported. The file name may also be `{shortname}.{schema}.{ext}`; the schema part is ignored. A payload that is not there and one the caller may not read both answer an empty `404`. Fetching an attachment needs `view` on the attachment and `view` on the record it hangs off, under that grant's conditions and row filters; it is refused too when that record's ACL denies the caller `view` or `query`. A reader with `query` on the record and `view` on the attachment sees the attachment listed, and cannot fetch it.
 
-An inline response carries `X-Frame-Options: SAMEORIGIN`; every other response of the API carries `X-Frame-Options: DENY`. Every payload but a PDF also carries a sandboxing `Content-Security-Policy`. So only a page on the API's own origin can frame a payload: a front end on another origin cannot show a PDF or a video from this route in an `<iframe>`.
+An inline response carries `X-Frame-Options: SAMEORIGIN`; every other response of the API carries `X-Frame-Options: DENY`. Every payload carries a `Content-Security-Policy`: a sandboxing one, or, on a PDF shown inline, a strict one without `sandbox`, so the browser's viewer can open it. So only a page on the API's own origin can frame a payload: a front end on another origin cannot show a PDF or a video from this route in an `<iframe>`.
 
 POST `/managed/resource_with_payload`
 
 Uploads a file as payload. Body: `multipart/form-data` with `payload_file`, `request_record` (the record, as a JSON file part), `space_name`, and an optional `sha`.
 
-- **Attachments** (`media`, `data_asset`, `comment`, `reply`, `reaction`, `json`, `share`, `relationship`, `alteration`, `lock`) store the file's bytes. `payload.body` becomes `<shortname>.<ext>`, and `content_type` comes from the part's MIME type, else the file's extension, else `binary`. Uploading to an existing attachment of the same type overwrites it in place: that needs `update` on it, and keeps its owner, owner group and ACL. An attachment of another type at that address answers `SHORTNAME_ALREADY_EXIST`.
+- **Attachments** (`media`, `data_asset`, `comment`, `reply`, `reaction`, `json`, `share`, `relationship`, `alteration`, `lock`) store the file's bytes. `payload.body` becomes `<shortname>.<ext>`, and `content_type` comes from the part's MIME type, else the file's extension, else `binary`. Uploading to an existing attachment of the same type overwrites it in place: that needs `update` on it, and keeps its uuid, creation time, owner, owner group and ACL, and the `slug`, `displayname`, `description`, `tags` and `is_active` the record leaves out. An attachment of another type at that address answers `SHORTNAME_ALREADY_EXIST`.
 - **Every other type** (`content`, `ticket`, `schema`, and also `csv`, `jsonl`, `sqlite` and `parquet`) takes a JSON file, which becomes `payload.body`; any other file answers `INVALID_DATA`.
 - **Not** `space`, `user`, `role`, `group` or `permission`: those are written through `/managed/request`, and this route answers them `NOT_SUPPORTED_TYPE` (217) before it reads the file.
+- **The record.** `request_record` is at most 1 MB, and a `uuid` in it must be a UUID (`INVALID_DATA`). Its `is_active`, a JSON boolean, is stored; without it the record is active.
 - **Checksum.** `payload.checksum` is the file's SHA-256. A `sha` that does not match it answers `INVALID_DATA`; one that matches is stored as `payload.client_checksum`.
 
 POST `/managed/resources_from_csv/{resource_type}/{space}/{subpath}/{schema}`
 
-Creates resources from a CSV file. Body: `multipart/form-data` with `resources_file`. `{resource_type}` must be an entry type: an attachment type, `space`, `user`, `role`, `group` or `permission` answers `NOT_SUPPORTED_TYPE` (217) once, for the whole file. The schema in the URL must exist (`OBJECT_NOT_FOUND`), and each row's body is validated against it. `?is_update=true` updates the existing records instead: each row's body is merged into the entry's, and the merged body is validated. A row naming an entry that is not there fails with `OBJECT_NOT_FOUND` when the caller may update there, and `NOT_ALLOWED` when it may not. A row that fails is listed in `failed` and the rest import. The answer carries `inserted`, `failed_count` and `failed`, each failure with its `row`, `shortname`, `error` and `code`, and for a body that fails its schema, the first failing field as `key` and `value`.
+Creates resources from a CSV file. Body: `multipart/form-data` with `resources_file`. `{resource_type}` must be an entry type: an attachment type, `space`, `user`, `role`, `group` or `permission` answers `NOT_SUPPORTED_TYPE` (217) once, for the whole file. The schema in the URL must exist (`OBJECT_NOT_FOUND`), and each row's body is validated against it. `?is_update=true` updates the existing records instead: each row's body is merged into the entry's, and the merged body is validated. A row naming an entry that is not there fails with `OBJECT_NOT_FOUND` when the caller may update there, and `NOT_ALLOWED` when it may not. A row that fails is listed in `failed` (the first 1,000, with `failed_truncated: true` past that; `failed_count` counts all) and the rest import. The answer carries `inserted`, `failed_count` and `failed`, each failure with its `row`, `shortname`, `error` and `code`, and for a body that fails its schema, the first failing field as `key` and `value`.
 
 - **A hand-made file** names each row in its `shortname` column (header in any case), and every other column is a body field. A blank or `auto` shortname gets the first 8 hex digits of a new UUID, which is also the record's uuid; under `is_update` a blank shortname fails the row with `MISSING_DATA`. A shortname `/managed/request` would refuse fails the row with `INVALID_DATA`.
 - **A file `/managed/csv` exported** is recognised by a `resource_type`, `uuid` or `payload` header. Each row's body comes from its `payload` column, and the entry's own columns (`uuid`, `created_at`, `tags`, `displayname.en`, `is_active`, …) are not applied. Any other column, and any column the schema declares, is a body field.
 - **A folder with `csv_columns`** (see [Folders](/folders)): a header that is one of its columns is read through the column's key, so `payload.body.a.b` fills that body path.
 - **Cells** follow RFC 4180: a quoted cell may hold commas, doubled quotes (`""`) and line breaks. A cell that starts with `[` or `{` is parsed as JSON. A column the schema types as `number`, `integer` or `boolean` is converted (booleans: `true`/`false` in any case, `yes`/`no`, `1`/`0`), and a blank cell there is left out. Blank lines are skipped, and a row whose field count differs from the header's fails.
-- **Limits.** A file holds at most 100,000 rows. Row numbers count rows, not lines, as a spreadsheet numbers them.
+- **Limits.** A file holds at most 100,000 rows, a row at most 1,000 columns, and a cell at most 1,048,576 characters; past either of the last two, the import stops with `INVALID_DATA`, keeping the rows before. Row numbers count rows, not lines, as a spreadsheet numbers them.
 - **Resuming.** An upload cut off at `REQUEST_TIMEOUT` answers `504`, with `inserted`, `failed_count`, `failed` (at most 1,000, with `failed_truncated: true` past that) and `resume_row` in `error.info`. Send the same file again with `?start_row=<resume_row>`, or send only the header and the rows still to do with `?first_row=<resume_row>`, which keeps row numbers counting in the original file.
 
 GET `/managed/entry/{resource_type}/{space}/{subpath}/{shortname}`
@@ -697,7 +704,7 @@ Runs a **saved query** task. The only defined `task_type` is `query`: DMART load
 
 POST `/managed/apply-alteration/{space}/{alteration_name}`
 
-Runs a saved alteration: the entry `{alteration_name}` in the space's `/alterations` folder, whose body holds a `target_query` (on the same space) and a `patch`. Every entry the query returns (10, unless the query sets a `limit`) is updated with the patch, under the caller's own permissions. The answer counts `matched` and `updated`, and lists each entry that failed.
+Runs a saved alteration: the entry `{alteration_name}` in the space's `/alterations` folder, whose body holds a `target_query` (on the same space) and a `patch`. Every entry the query returns (10, unless the query sets a `limit`) is updated with the patch, under the caller's own permissions. The answer counts `matched` and `updated`, and lists each entry that failed. An inactive alteration is refused (`NOT_ALLOWED`).
 
 GET `/managed/shortening/{space}/{**rest}`
 
@@ -751,9 +758,9 @@ Runs one read-only statement over the datasets and folders the body names.
 ```
 
 - **`assets`** attaches each dataset under its key, and the SQL names its tables `key.table`. A dataset is named by the subpath it is stored under, its entry's subpath plus the entry's shortname, and its own shortname: `sales` attached to the folder `reports` at the root of the space is `{"subpath": "/reports", "shortname": "sales"}`. The datasets are in `space_name`. A key is letters, digits and `_`, not starting with a digit, and not `main` or `temp`. A key can instead name a folder's entries, as the table of that name (see below). A query names at most 10 datasets and folders.
-- **`sql`** is one statement, in SQLite's dialect, that only reads: `SELECT`, with `WITH` and `VALUES`. The pragmas that describe a table or an index work too, as functions or statements: `pragma_table_info('orders', 'sales')`, and `table_xinfo`, `table_list`, `index_list`, `index_info`, `index_xinfo` and `foreign_key_list`. Anything else is refused with `INVALID_DATA` (HTTP 400): a write, `ATTACH`, `DETACH`, a transaction, any other pragma, and a second statement. So is SQL that SQLite does not accept, with SQLite's message.
+- **`sql`** is one statement, in SQLite's dialect, that only reads: `SELECT`, with `WITH` and `VALUES`. The pragmas that describe a table or an index work too, as functions or statements: `pragma_table_info('orders', 'sales')`, and `table_xinfo`, `table_list`, `index_list`, `index_info`, `index_xinfo` and `foreign_key_list`. Anything else is refused with `INVALID_DATA` (HTTP 400): a write, `ATTACH`, `DETACH`, a transaction, any other pragma, and a second statement. So is SQL that SQLite does not accept, with SQLite's message, and so are `randomblob`, `zeroblob`, `load_extension`, `fts3_tokenizer`, `sqlite_offset`, and the functions that describe the SQLite build (`sqlite_version`, `sqlite_source_id`, `sqlite_compileoption_used`, `sqlite_compileoption_get`).
 - **`params`** fill the statement's named parameters (`:year`, `$year` or `@year`). Every value is bound, never pasted into the SQL. Strings, numbers and `null` bind as themselves, `true` and `false` as 1 and 0, and an object or array as its JSON text, for SQLite's JSON functions. A parameter with no value in `params`, or a bare `?`, is refused with `INVALID_DATA`.
-- **The answer.** `columns` gives each column's name, and its declared `type` when it is read straight from a table. A value is a number, a string or `null`; a blob comes as base64. `truncated` is true when the row cap, or the 16 MB cap on a result, cut the rows, and `truncated_tables` names each folder table that was cut. A query that returns no rows has no `rows` key, as any empty value is left out (see [the response envelope](#response-envelope)). With `"format": "csv"` the rows come as a `text/csv` file with a header row.
+- **The answer.** `columns` gives each column's name, and its declared `type` when it is read straight from a table. A value is a number, a string or `null`; a blob comes as base64. `truncated` is true when the row cap, or the 16 MB cap on a result, cut the rows, and `truncated_tables` names each folder table that was cut. A query that returns no rows has no `rows` key, as any empty value is left out (see [the response envelope](#response-envelope)). With `"format": "csv"` the rows come as a `text/csv` file with a header row, and a text cell that a spreadsheet would run as a formula gets a leading `'`.
 - **Who may query what.** A caller may name a dataset only if it may download it, as `/managed/payload` decides: the attachment's own type, the entry it hangs off, that entry's ACL and its row filters. A dataset the caller may not download answers as one that is not there (`OBJECT_NOT_FOUND`, 404), and one that is not a `sqlite` data asset answers `INVALID_DATA`. SQL has no permission of its own, since it shows nothing a download does not, and a folder's entries reach the SQL as `/managed/query` would return them to the caller. Free-form SQL needs a session: there is no public route for it.
 - **Limits.** A query is stopped after `DATA_ASSET_SQL_TIMEOUT_MS` (2 seconds by default) with `SQL_TIMEOUT` (122). At most `DATA_ASSET_SQL_MAX_CONCURRENT` queries run at once, and `DATA_ASSET_SQL_MAX_CONCURRENT_PER_USER` of one caller's; past either the answer is `SQL_BUSY` (123, HTTP 503). The SQL may be up to 100,000 characters, with up to 100 parameters.
 - **How a query is kept to reading.** The SQL runs inside DMART, on a SQLite connection of its own that sees only the datasets named and the folder tables written into it, never DMART's own database. Each dataset is attached read-only and immutable, from a copy checked against the checksum stored at upload, and no further `ATTACH` is possible. Defensive mode is on, the datasets' schemas are not trusted, an authorizer allows reading and nothing else, SQLite's limits on lengths, expression depth and compound selects are lowered, and extension loading stays off. What running in-process cannot do is cap one query's memory or contain a crash in SQLite, so datasets come only from those who may upload a `data_asset`.
@@ -773,11 +780,11 @@ Runs one read-only statement over the datasets and folders the body names.
 - **`folder`** is the folder's subpath, and the table holds the entries directly in it, not those in its subfolders. A key gives `folder`, or a dataset's `subpath` and `shortname`, never both, and a folder's key cannot start with `sqlite_`, which SQLite keeps for itself; either is refused with `INVALID_DATA`. **`search`** narrows them, in the [search syntax](/query-search) of `/managed/query`.
 - **`fields`** are the columns, up to 50, each read as a folder's `csv_columns` key is (see [Folders](/folders#8-index_attributes-in-depth)): a dotted key is a path (`payload.body.sku`), and a bare one is looked up in the payload body first. A column is named after its key's last part (`sku`), and two fields that would share a name are refused. Without `fields`, the columns are `shortname`, `resource_type`, `schema`, `owner_shortname`, `created_at`, `updated_at` and `body`, the payload body as JSON for SQLite's JSON functions (`json_extract(body, '$.sku')`).
 - **A value** is a number, a string (dates too), 1 or 0 for true and false, an object or array as its JSON text, or `null`, and the columns have no declared type.
-- **The entries are the caller's.** DMART reads them with its own query engine, as the caller, so every permission and row filter applies, and writes them into the query's own in-memory database: SQLite never reads DMART's database. A table holds at most `MAX_QUERY_LIMIT` entries (10,000 by default) and 16 MB of values; a folder with more is cut, and the answer's `truncated_tables` names each table that was.
+- **The entries are the caller's.** DMART reads them with its own query engine, as the caller, so every permission and row filter applies, and writes them into the query's own in-memory database: SQLite never reads DMART's database. A table holds at most `MAX_QUERY_LIMIT` entries (10,000 by default), and the folder tables of one query hold 16 MB of values between them; a folder with more is cut, and the answer's `truncated_tables` names each table that was.
 
 GET `/managed/data-asset/schema/{space}/{subpath}/{shortname}`
 
-Describes one dataset, named and checked as in a query: `attributes.tables` lists each table and view with its `type` (`table` or `view`), its `columns` (each a `name`, and the declared `type` when it has one), and for a table its row count in `rows`.
+Describes one dataset, named and checked as in a query: `attributes.tables` lists each table and view with its `type` (`table` or `view`), its `columns` (each a `name`, and the declared `type` when it has one), and for a table its row count in `rows`. It lists at most 200 tables and views, leaving out virtual tables, and counts against the same concurrency limits as a query (`SQL_BUSY`).
 
 **Saved SQL queries.** A `content` entry whose payload schema is `sql_query` is a saved SQL query. Its body holds `sql` and `assets`, datasets or folders as above, and optionally `params`, default values, and `limit`, a default row cap; its datasets are in its own space.
 
@@ -818,18 +825,19 @@ Submits data to a public endpoint (e.g. a form). The path takes three forms: `/p
 
 POST `/public/attach/{space}`
 
-Attaches an attachment (a comment, media, a reaction, …) to a record anonymously, in a space `ALLOWED_SUBMIT_MODELS` names. Body: `multipart/form-data` with `record` (the attachment's record, as JSON) and an optional `payload_file`. A schema it names must form a listed `space.schema` pair. What it creates is inactive, owned by `anonymous`, under a name the server picks.
+Attaches an attachment (a comment, media, a reaction, …) to a record anonymously, in a space `ALLOWED_SUBMIT_MODELS` names. Body: `multipart/form-data` with `record` (the attachment's record, as JSON) and an optional `payload_file`. A schema it names must form a listed `space.schema` pair. It takes only a `comment`, `reply`, `reaction`, `media`, `json` or `share` attachment, and only on a record the anonymous user may read (`NOT_ALLOWED` otherwise). What it creates is inactive, owned by `anonymous`, under a name the server picks.
 
 POST `/public/resource_with_payload`
 
-Anonymous variant of `/managed/resource_with_payload`. Like `/public/submit`, it writes only to `space.schema` pairs listed in `ALLOWED_SUBMIT_MODELS`: an entry must be content or a ticket, and its body is validated against the schema. Whatever it creates is inactive.
+Anonymous variant of `/managed/resource_with_payload`. Like `/public/submit`, it writes only to `space.schema` pairs listed in `ALLOWED_SUBMIT_MODELS`: an entry must be content or a ticket, and its body is validated against the schema; an attachment is one of the types `/public/attach` takes, on a record the anonymous user may read. Whatever it creates is inactive.
 
 POST `/public/execute/{task_type}/{space}`
 
 Runs a saved query task (see `/managed/execute`) as the anonymous user, who only fills in the stored search's values:
 
 - **A `$parameter` value** may hold only letters, digits, `_`, `-` and `.`, with `|` between several values (`open|closed`). Any other character, such as a space, `@`, `:`, `*` or a bracket, is refused, since it could add search terms or widen the match.
-- **A stored search with parameters** is refused when dropping the ones left unfilled, or filled with an empty value, would leave it with no search at all, which would list the whole folder. A stored search with no parameters runs as it is.
+- **A stored search with parameters** is refused when the caller fills none of them, or when dropping the ones left unfilled, or filled with an empty value, would leave it with no search at all, which would list the whole folder.
+- **`limit`, `offset`, `from_date` and `to_date`** must be a whole number of at least 1, a whole number of at least 0, and dates. A `limit` above the saved query's own is cut to it, and a date range the saved query fixes may only be narrowed. Anything else is refused. A stored search with no parameters runs as it is.
 - **A refused call** answers as a saved query that is not there: `SHORTNAME_DOES_NOT_EXIST` (404), "task not found", as does every other failure to load the task here.
 
 A [saved SQL query](#sql-over-sqlite-datasets) runs here as the anonymous user, over the datasets anonymous may download, and binds the caller's values, so the `$parameter` rules above do not apply to it. A saved query that cannot be loaded still answers "task not found"; a failure of its SQL answers as on `/managed/data-asset/query`. Publishing one means granting anonymous read on it and on its datasets.
@@ -847,28 +855,6 @@ Gets a public entry by UUID, answered as `/managed/byuuid` answers.
 GET `/public/byslug/{slug}`
 
 Gets a public entry by slug, answered as `/managed/byslug` answers.
-
-## QR Codes `/qr`
-
-Note: both `/qr` endpoints are mapped but not implemented; they answer `501 Not Implemented`.
-
-GET `/qr/generate/{resource_type}/{space}/{subpath}/{shortname}`
-
-Generates a QR code for a resource.
-
-POST `/qr/validate`
-
-Validates a scanned QR code.
-
-```json
-{
-  "resource_type": "user",
-  "space_name": "data",
-  "subpath": "/users",
-  "shortname": "jdoe",
-  "qr_data": ""
-}
-```
 
 ## System Info `/info`
 
@@ -1035,7 +1021,7 @@ A record is refused when its `user` is not a bot or holds a global admin's grant
 
 POST `/oidc/clients/{client_id}/secrets`
 
-Makes a secret for an integration client. The answer's `attributes` carry `client_id`, `secret_id` and `client_secret`, the secret itself, shown this once: DMART keeps only its SHA-256. A client holds two at most, so a service moves to a new secret before the old one goes; a third is refused with `INVALID_DATA`.
+Makes a secret for an integration client. The answer's `attributes` carry `client_id`, `secret_id` and `client_secret`, the secret itself, shown this once: DMART keeps only its SHA-256. A client holds two at most, so a service moves to a new secret before the old one goes; a third is refused with `INVALID_DATA`. A public client holds none: making one answers `INVALID_DATA`.
 
 DELETE `/oidc/clients/{client_id}/secrets/{secret_id}`
 
@@ -1062,7 +1048,7 @@ A service that takes DMART's tokens can be a resource: a record naming its URI i
 
 A client can hold no secret at all. Its record lists its public RSA keys in `jwks` (`{"keys": [{"kty": "RSA", "kid": "…", "n": "…", "e": "…"}]}`, 2048 bits at least), and at `/oidc/token` and `/oidc/introspect` it sends `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and `client_assertion`, a JWT it signed RS256 with the private key:
 
-- `iss` and `sub` are its `client_id`, and `aud` is `OIDC_ISSUER` or the URL of `/oidc/token` or `/oidc/introspect`;
+- `iss` and `sub` are its `client_id`, and `aud` is `OIDC_ISSUER`, or the URL of the endpoint the assertion is sent to;
 - `exp` is no more than five minutes ahead, and an `nbf` is honoured;
 - `jti` is new each time: an assertion is taken once. The server that took it remembers it, so on several servers one assertion could be taken once on each within its five minutes;
 - a `kid` in its header, when a key in `jwks` names one too, picks that key.
@@ -1082,8 +1068,8 @@ subject_token_type=urn:ietf:params:oauth:token-type:access_token
 
 It authenticates as for its own token, and sends no `actor_token`. The answer is an access token for the user, with the user's permissions, naming the client in `act` (`{"sub": "<client_id>"}`) and `client_id`, with `issued_token_type` `urn:ietf:params:oauth:token-type:access_token`. The subject is one of:
 
-- **The user's own token** (`urn:ietf:params:oauth:token-type:access_token`): a DMART access token, for DMART itself, that still counts and is not itself acting for someone. The new token lives no longer than it.
-- **The user's name** (`urn:dmart:params:oauth:token-type:shortname`, the shortname as `subject_token`), for a service that signs its users in itself. Only when the record lists `act_for_roles`, and only for a usable account of type `web` that holds one of those roles and no grant that reaches the management space (by name or `__all_spaces__`) or makes a global admin: never an admin-type account or a bot. The token lives ten minutes at most.
+- **The user's own token** (`urn:ietf:params:oauth:token-type:access_token`): a DMART access token, for DMART itself, that still counts, acts for no one, and was issued neither to an integration client nor by `/oauth/token`; of an account that is not an admin, a bot, locked, under `force_password_change` or holding a global admin's grant. The new token lives ten minutes at most, and no longer than it.
+- **The user's name** (`urn:dmart:params:oauth:token-type:shortname`, the shortname as `subject_token`), for a service that signs its users in itself. Only when the record lists `act_for_roles`, and only for a usable, unlocked account of type `web`, without `force_password_change`, that holds one of those roles and no grant that reaches the management space (by name or `__all_spaces__`) or makes a global admin: never an admin-type account or a bot. The token lives ten minutes at most.
 
 Neither lives longer than the record's `token_seconds`. A refusal answers `invalid_grant`, or `unauthorized_client` for a record that does not allow `token_exchange`. Each token issued is logged (`OIDC: client <client_id> acts for <user>`). Such a token needs no session row: it counts while the user's sessions have not all been ended, and while the record stays active and allows `token_exchange`.
 
@@ -1091,14 +1077,14 @@ Neither lives longer than the record's `token_seconds`. A refusal answers `inval
 
 POST `/oidc/introspect`
 
-For a service that verifies DMART's tokens with the public key and must see a logout, a deactivation or a client turned off sooner than the token's `exp` (RFC 7662). The caller is an active integration client, authenticating as at `/oidc/token`, and sends `token` in a form. The answer is `{"active": false}`, or:
+For a service that verifies DMART's tokens with the public key and must see a logout, a deactivation or a client turned off sooner than the token's `exp` (RFC 7662). The caller is an active integration client with a secret or a key pair, authenticating as at `/oidc/token`, that is a resource (`audience`) or allowed `client_credentials` or `token_exchange` (`unauthorized_client` otherwise), and sends `token` in a form. The answer is `{"active": false}`, or:
 
 ```json
 { "active": true, "token_type": "Bearer", "sub": "billing_bot", "username": "billing_bot",
   "client_id": "billing", "iss": "dmart", "aud": "dmart", "exp": 1795000000 }
 ```
 
-`sub` and `username` are the account's shortname, `client_id` is there for a token issued to a client or acting for a user, and `iss` is `JWT_ISSUER`. A token is active as it would be on a request to DMART: valid, of a usable account, and live, with its session row for a person's own token, or, for a bot's token or one acting for a user, the account's sessions not ended and its client active. A token for a resource is judged by that resource's audience while the record is active. The address an admin account is held to (`ADMIN_IP_ALLOWLIST`) is not judged: the token's holder is not the service asking. The route has its own limit per client address, `INTROSPECT_RATE_LIMIT_PER_MINUTE` (600 a minute by default, `429` past it), apart from the sign-in limit `/oidc/token` keeps, so a service may introspect on every request it serves.
+`sub` and `username` are the account's shortname, `client_id` is there for a token issued to a client or acting for a user, and `iss` is `JWT_ISSUER`. A token is active as it would be on a request to DMART: valid, of a usable account, and live, with its session row for a person's own token, or, for a bot's token or one acting for a user, the account's sessions not ended and its client active. A token for a resource is judged by that resource's audience while the record is active. A token of an admin, or of an account holding a global admin's grant, is `{"active": false}` to every client. A client sees the tokens issued to it or acting through it; beyond those, a resource sees only tokens for its own audience, and any other client only tokens for DMART. The address an admin account is held to (`ADMIN_IP_ALLOWLIST`) is not judged: the token's holder is not the service asking. The route has its own limit per client address, `INTROSPECT_RATE_LIMIT_PER_MINUTE` (600 a minute by default, `429` past it), apart from the sign-in limit `/oidc/token` keeps, so a service may introspect on every request it serves.
 
 ### Verifying DMART's tokens in another service
 
@@ -1122,7 +1108,7 @@ DMART pushes live updates over WebSocket connections. A built-in notifier plugin
 
 GET `/ws`
 
-Opens an authenticated WebSocket connection for realtime notifications. The JWT is passed as a query param (`ws://host/ws?token=JWT`) or via the `auth_token` cookie, which is not taken from a cross-site browser handshake (one whose `Origin` is neither this host nor listed in `ALLOWED_CORS_ORIGINS`). The handshake is refused with HTTP `401` if the token is invalid, the user is inactive, or the session has been revoked, and an open socket is closed when its session ends. A socket is not cut at `REQUEST_TIMEOUT`. A server that starts to stop ends every open socket at once, so a restart does not wait for WebSocket clients; a client reconnects to reach the new process.
+Opens an authenticated WebSocket connection for realtime notifications. The client names itself by a ticket (`/ws?ticket=…`), an `Authorization: Bearer` header, the `auth_token` cookie, which is not taken from a cross-site browser handshake (one whose `Origin` is neither this host nor listed in `ALLOWED_CORS_ORIGINS`), or a `token` query param, which proxy logs keep. POST `/ws/ticket`, signed in, answers a `ticket` good for one connection within 30 seconds (`expires_in`). A token from `/oauth/token` is refused (`403`). The handshake is refused with HTTP `401` if the token is invalid, the user is inactive, or the session has been revoked, and an open socket is closed when its session ends. A socket is not cut at `REQUEST_TIMEOUT`. At most 64 sockets per client address and 4,096 in all; past either, or past 30 client messages in 10 seconds, the socket is closed. A server that starts to stop ends every open socket at once, so a restart does not wait for WebSocket clients; a client reconnects to reach the new process.
 
 After connecting, the client subscribes by sending a `notification_subscription` message with at least `space_name` and `subpath`. Subscribing needs `view` there, and the server answers with a `notification_subscription` message whose `status` is `success` or `failed`; a `notification_unsubscribe` message drops every subscription. DMART builds a channel name of the form `space:subpath:schema:action:state`, defaulting any omitted segment to the `__ALL__` wildcard. The realtime notifier plugin then broadcasts every matching CRUD event to subscribed clients, each judged when the event is sent: a subscriber hears only of the records it may read, and of an attachment only when it may also read the record the attachment hangs off.
 
@@ -1169,13 +1155,14 @@ Returns information about active WebSocket connections. Global admins only.
 
 ## Model Context Protocol `/mcp`
 
-DMART ships a built-in **MCP server** (Streamable HTTP transport, spec `2025-03-26`) so AI agents can query and mutate entries as tools. It is **off by default** — set `ENABLE_MCP=true` to expose it; otherwise `/mcp` and the OAuth 2.1 endpoints are unmapped and answer `INVALID_ROUTE` (HTTP 404). All requests are authenticated — the caller's JWT flows through to each tool handler. Sessions are tracked via the `Mcp-Session-Id` header. Pair it with the OAuth 2.1 Authorization Server for automatic client onboarding. Its sign-in form takes a password, then, for an account with a security key or an authenticator app, the key, the app's code or a recovery code, as the OpenID Connect form does, and offers [key-only sign-in](#key-only-sign-in). Accounts of type `admin` are refused, one with a key or an app after that step, since `/oauth/token` gives no admin a token; an integration signs in as a `bot` account.
+DMART ships a built-in **MCP server** (Streamable HTTP transport, spec `2025-03-26`) so AI agents can query and mutate entries as tools. It is **off by default** — set `ENABLE_MCP=true` to expose it; otherwise `/mcp` and the OAuth 2.1 endpoints are unmapped and answer `INVALID_ROUTE` (HTTP 404). All requests are authenticated — the caller's JWT flows through to each tool handler. Sessions are tracked via the `Mcp-Session-Id` header. Pair it with the OAuth 2.1 Authorization Server for automatic client onboarding. Its sign-in form takes a password, then, for an account with a security key or an authenticator app, the key, the app's code or a recovery code, as the OpenID Connect form does, and offers [key-only sign-in](#key-only-sign-in). Accounts of type `admin`, and any account that holds a global admin's grant (the built-in `dmart` included), are refused, one with a key or an app after that step, and `/oauth/token` refuses their codes and refresh tokens (`invalid_grant`); an integration signs in as a `bot` account. `/mcp` takes only an `Authorization: Bearer` token (`401` otherwise). A token from `/oauth/token` works only on `/mcp`, `GET /user/profile` and `POST /user/logout`.
 
 - **Discovery.** A request to `/mcp` without a valid token answers `401` with `WWW-Authenticate: Bearer realm="dmart-mcp", resource_metadata="<base>/.well-known/oauth-protected-resource"`, which starts a client's OAuth discovery.
-- **`JWT_ISSUER`.** When it is an absolute `http(s)` URL, it is the base of the `/.well-known/oauth-*` and `/oauth/*` URLs; otherwise they are built from the request's host. Under a path prefix, set it to the public base URL (e.g. `https://host.example/dmart`). DMART then answers the discovery documents both at their bare names and where RFC 8414 and RFC 9728 put them for an issuer with a path, and where MCP clients look: `/.well-known/oauth-authorization-server/dmart`, and `/.well-known/oauth-protected-resource/dmart/mcp` (or `/dmart`). Any other path after the name is a 404. Every token carries it as `iss`, so changing it invalidates every token already issued.
-- **Registered clients** (`/oauth/register`) are kept in memory: they are lost on restart and dropped 24 hours after registering, and each may register at most 8 redirect URIs. A redirect URI uses `https`, or `http` on a loopback host (`localhost`, `127.0.0.1`, `::1`). At most 4,096 clients are kept; past that `/oauth/register` answers `503` (`temporarily_unavailable`).
+- **`JWT_ISSUER`.** The base of the `/.well-known/oauth-*` and `/oauth/*` URLs is the first of `JWT_ISSUER`, `OIDC_ISSUER` and `APP_URL` that is an absolute `http(s)` URL, else the request's host. Under a path prefix, set it to the public base URL (e.g. `https://host.example/dmart`). DMART then answers the discovery documents both at their bare names and where RFC 8414 and RFC 9728 put them for an issuer with a path, and where MCP clients look: `/.well-known/oauth-authorization-server/dmart`, and `/.well-known/oauth-protected-resource/dmart/mcp` (or `/dmart`). Any other path after the name is a 404. Every token carries it as `iss`, so changing it invalidates every token already issued.
+- **Registered clients** (`/oauth/register`) are kept in memory and lost on restart. One that has completed no sign-in within 15 minutes is dropped; one that has, 24 hours after its last sign-in. Each may register at most 8 redirect URIs. A redirect URI uses `https`, or `http` on a loopback host (`localhost`, `127.0.0.1`, `::1`). At most 64 clients are kept per client address and 4,096 in all; past either, a registration drops the least recently used, unused ones first.
 - **The sign-in form** (`/oauth/authorize`) carries a one-time token that must match a `SameSite=Strict` cookie it sets, so a page on another site cannot post it; a form left open past 15 minutes asks to sign in again. An account with `force_password_change` set is refused there with a page asking it to choose its own password in DMART first, and `/oauth/token` refuses its code and its refresh token alike (`invalid_grant`, "password change required").
-- **Refresh tokens** come only from `/oauth/token`; `/user/login` issues none. Each is single-use: a refresh answers a new access token and a new refresh token. It lasts `JWT_REFRESH_DAYS`, and with `SESSION_MAX_LIFETIME_SECONDS` set the chain ends that many seconds after the first sign-in. An admin account's refresh is refused.
+- **Requests.** `/mcp` takes only a bearer token, never the cookie. A request whose `Origin` is not in `ALLOWED_CORS_ORIGINS`, `APP_URL`, `OIDC_ISSUER` or `JWT_ISSUER` (nor loopback on both sides) answers 403. A POST must be `application/json` (415 otherwise) of at most 2 MB (413), and one naming an `Mcp-Session-Id` the server does not hold for the caller answers 404. An unknown `resource_type`, `type` or `sort_type` in a tool call is a tool error.
+- **Refresh tokens** come only from `/oauth/token`; `/user/login` issues none. Each is single-use and works only for the client it was issued to: a refresh answers a new access token and a new refresh token, and a spent one sent again ends the session its successor opened (`invalid_grant`). It lasts `JWT_REFRESH_DAYS`, and the chain ends `SESSION_MAX_LIFETIME_SECONDS` (30 days by default) after the first sign-in. The refresh of an admin account, or of one holding a global admin's grant, is refused.
 - **Sessions** live in the process's memory, at most 32 per user and 1,024 in all: an `initialize` past either limit ends the session idle longest, preferring one with no open stream. A session with no open stream and no request for 2 hours is ended too.
 - **One stream per session.** A second `GET /mcp` on a session takes over from its open stream: the newer stream receives everything still queued, including a message the older one had not finished sending, and the older one ends. Ending a session (`DELETE /mcp`, eviction, the idle sweep) ends its stream at once, so the session limits bound the open streams too. A stream whose write is stuck for 10 seconds is ended; what it had not sent waits for the next one. A server that starts to stop ends every open stream at once, so a restart does not wait for MCP clients; since sessions live in memory, a client starts a new session with the new process.
 - **Change notices.** Each session gets, on its SSE stream, `notifications/resources/updated` for every create, update, delete and progress-ticket, with the record's `dmart://` URI, the `action`, the `owner` (the user who made the change) and the `resource_type`. A session hears only of the records its user may read when the notice is sent, and of an attachment only when the user may also read the record the attachment hangs off.
@@ -1206,7 +1193,7 @@ The MCP server exposes these tools to agents. Every tool runs under the caller's
 | `dmart_schema` | Fetch a schema definition for a space/subpath. |
 | `dmart_create` | Create a new entry. `resource_type` must be an entry type: a space, user, role, group, permission or attachment type is refused. |
 | `dmart_update` | Update / patch an existing entry, of an entry type as for `dmart_create`. |
-| `dmart_delete` | Delete an entry. With `confirm: true` it deletes without asking; without it, a client that supports **elicitation** is asked to confirm, and any other client is refused. Folders take an optional `force` flag to cascade-delete non-empty contents. |
+| `dmart_delete` | Delete an entry. A client that supports **elicitation**, with its stream open, is always asked to confirm, whatever `confirm` says. Any other client must pass `confirm: true`, or is refused. Folders take an optional `force` flag to cascade-delete non-empty contents. |
 | `dmart_history` | Retrieve the change history of an entry. It needs `view` or `query` on `history` at the entry's folder, as a `history` query does; without it the tool returns no changes. |
 | `dmart_download` | Download the raw payload / attachment of an entry. An attachment the caller may not read answers the tool error `attachment not found`, as a missing one does. |
 | `dmart_semantic_search` | Natural-language vector search (requires pgvector + an embedding provider, same as `/managed/semantic-search`). Takes the same `mode`: `"hybrid"`, with `space_name`, adds the word search. |

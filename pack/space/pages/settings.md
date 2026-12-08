@@ -2,7 +2,7 @@ All configurable settings for DMART. Bound to the strongly-typed `DmartSettings`
 
 ## Loading Order
 
-Sources are layered with a strict precedence (later wins): `appsettings.json` < `config.env` < environment variables (`Dmart__Xxx`).
+Sources are layered with a strict precedence (later wins): `config.env` < environment variables (`Dmart__Xxx`). DMART settings in an `appsettings.json` are ignored, with a warning at start.
 
 The `config.env` file is located with a first-match-wins lookup:
 
@@ -12,15 +12,15 @@ The `config.env` file is located with a first-match-wins lookup:
 
 3. `/etc/dmart/config.env` — system-wide RPM/DEB install
 
-A cwd-relative `./config.env` is _not_ looked up implicitly. Because the file may carry secrets such as `DATABASE_PASSWORD`, DMART refuses to read it when it is world-writable, and warns at every start when it is world-readable.
+A cwd-relative `./config.env` is _not_ looked up implicitly. Because the file may carry secrets such as `DATABASE_PASSWORD`, DMART refuses to read it when it is world-writable, and warns at every start when it is world-readable. A file that `BACKEND_ENV` names and DMART may not use (others may write it, or it cannot be read) stops the start; a path with no file there is passed over.
 
-**Where the first file comes from.** `dmart init` writes `~/.dmart/config.env` from the `config.env.sample` shipped beside the binary, and leaves an existing file alone. The sample's values are not all the defaults in the tables below: it sets `JWT_ACCESS_EXPIRES=3600`, `DATABASE_DRIVER="postgresql"` with `DATABASE_PASSWORD="somepassword"`, and `ADMIN_EMAIL="admin@example.com"`, among others. The RPM, DEB and APK packages instead seed `/etc/dmart/config.env` from `config.env.packaged`: SQLite at `/var/lib/dmart/dmart.db`, `SPACES_FOLDER="/var/lib/dmart/spaces"`, and JSON logs. Neither needs a `JWT_SECRET`: DMART makes its signing key itself (see [Keys](#keys)).
+**Where the first file comes from.** `dmart init` writes `~/.dmart/config.env` from the `config.env.sample` shipped beside the binary, and leaves an existing file alone. The sample's values are not all the defaults in the tables below: it sets `JWT_ACCESS_EXPIRES=3600`, `DATABASE_DRIVER="postgresql"` with `DATABASE_PASSWORD="somepassword"`, and `ADMIN_EMAIL="admin@example.com"`, among others. The RPM, DEB and APK packages instead seed `/etc/dmart/config.env` from `config.env.packaged`: SQLite at `/var/lib/dmart/dmart.db`, `SPACES_FOLDER="/var/lib/dmart/spaces"`, JSON logs, and `LISTENING_HOST="127.0.0.1"`, so a new package install answers only on the host itself; put a reverse proxy in front. Neither needs a `JWT_SECRET`: DMART makes its signing key itself (see [Keys](#keys)).
 
 **Strict validation.** Configuration is bound and validated at startup (`ValidateOnStart`). Any **unknown key in `config.env` is rejected** and aborts startup — there is no silent fallthrough for typos. (Environment variables are not checked this way.) Keys of settings that no longer exist — `REDIS_HOST`/`PORT`/`PASSWORD`/`CONNECTION`, `ACTIVE_DATA_DB`, `WEBSITE_URL` and `WEBSITE_DIR` — are unknown keys and stop the boot. `ALLOW_PASSWORD_RESET_RESEND_AFTER` is ignored with a warning. `MANAGEMENT_SPACE` is retired: the management space is always `management`. `MANAGEMENT_SPACE="management"` still starts, with a warning to remove the line; any other value refuses to start.
 
 **Frontends read the server's values.** The `config.json` DMART serves cxb and catalog carries `OTP_LENGTH`, `ALLOW_OTP_RESEND_AFTER`, `OTP_TOKEN_TTL`, `MAX_UPLOAD_SIZE_MB`, `DEFAULT_QUERY_LIMIT`, `MAX_QUERY_LIMIT`, `UI_LIST_LIMIT`, and whether the password and username rules are custom (`password_rule_custom`, `username_rule_custom`), with their hints (`password_hint`, `username_hint`), and `sign_up_open`, true with `IS_REGISTRABLE` and a channel in `REGISTRATION_ENABLED_CHANNELS`: catalog offers sign-up only then. A frontend DMART does not serve can read the same from `GET /public/client-config`. The `backend_timeout` in that `config.json` is at least `REQUEST_TIMEOUT` + 5 seconds, so the server's own timeout answer arrives before the frontend gives up.
 
-**The frontends' own `config.json`.** DMART serves cxb and catalog the first it finds of: the file named by `--cxb-config` (or `DMART_CXB_CONFIG`), `./config.json`, `~/.dmart/config.json`, and the copy built into each app. Its keys are `title`, `footer`, `short_name`, `display_name`, `description`, `default_language`, `languages` and `backend`, plus catalog's switches `enable_websocket`, `enable_messaging`, `enable_surveys`, `enable_poll`, `enable_reaction_and_comment`, `enable_public_view` and `enable_notifications`. A catalog DMART does not serve offers sign-up only when its own file says `"sign_up_open": true`. A blank `backend` means the page's own origin. Any other value must be on the page's own site, because both apps authenticate by a `SameSite=Lax` cookie (see [Base URL & Authentication](/api-docs#base-url--authentication)). cxb draws schema and workflow diagrams by sending their text to `https://www.plantuml.com/plantuml`, unless `plantuml_server` names another server.
+**The frontends' own `config.json`.** DMART serves cxb and catalog the first it finds of: the file named by `--cxb-config` (or `DMART_CXB_CONFIG`), `~/.dmart/config.json`, and the copy built into each app. Its keys are `title`, `footer`, `short_name`, `display_name`, `description`, `default_language`, `languages` and `backend`, plus catalog's switches `enable_websocket`, `enable_messaging`, `enable_surveys`, `enable_poll`, `enable_reaction_and_comment`, `enable_public_view` and `enable_notifications`. A catalog DMART does not serve offers sign-up only when its own file says `"sign_up_open": true`. A blank `backend` means the page's own origin. Any other value must be a path under the page's own origin: both apps authenticate by a `SameSite=Lax` cookie, and on a sibling subdomain they read with it but cannot write (see [Base URL & Authentication](/api-docs#base-url--authentication)). cxb draws schema and workflow diagrams in the browser with Mermaid. With `plantuml_server` set, it shows that PlantUML server's drawing instead; that server must be reached under DMART's own origin (an absolute URL such as `https://dmart.example.com/plantuml`), since the page loads images from its own origin only.
 
 ## General Configuration
 
@@ -40,7 +40,7 @@ A cwd-relative `./config.env` is _not_ looked up implicitly. Because the file ma
 | `REQUEST_TIMEOUT` | Seconds a request may run before DMART stops it and answers 504. WebSockets, `/mcp`, and zip import and export (`/managed/import`, `/managed/export`) run without it. | `35` |
 | `MAX_UPLOAD_SIZE_MB` | Largest file, in MB (1–500), accepted by the routes that take one: `resource_with_payload` (managed and public), `resources_from_csv`, `import` and public `attach`. The file is held in memory while it is stored, and must arrive within `REQUEST_TIMEOUT`. Every other request stays capped at 50 MB, or at this limit when it is lower. Keep the reverse proxy's body limit at least this high. | `50` |
 | `JQ_TIMEOUT` | Timeout (seconds) for the `jq` subprocess used by join sub-queries carrying a `jq_filter` | `2` |
-| `JQ_MAX_CONCURRENCY` | How many `jq` subprocesses may run at once, process-wide | `4` |
+| `JQ_MAX_CONCURRENCY` | How many `jq` subprocesses may run at once, process-wide; `/public/query` and `/public/execute` draw from a pool of their own, at most 2 (see [jq](/query-search)) | `4` |
 | `JQ_QUEUE_TIMEOUT_SECONDS` | Seconds a request waits for a free `jq` slot before it fails | `5` |
 
 **Outbound calls** have timeouts of their own, each 1–3600 seconds: `SMTP_TIMEOUT`, `SMS_TIMEOUT`, `OAUTH_TIMEOUT` and `EMBEDDING_TIMEOUT`, listed with their services below. Startup warns when one of them, times the calls a request makes in a row (up to three for a social sign-in), is not shorter than `REQUEST_TIMEOUT`: the request's own deadline would cut it off first, and the client would get a bare timeout instead of the call's error.
@@ -51,10 +51,10 @@ A cwd-relative `./config.env` is _not_ looked up implicitly. Because the file ma
 |---|---|---|
 | `LISTENING_HOST` | Hostname/IP the Kestrel server binds to | `"0.0.0.0"` |
 | `LISTENING_PORT` | Port the server listens on (HTTP + WebSocket share this port) | `8282` |
-| `CXB_URL` | URL path prefix for the embedded CXB admin SPA. Set to `/` to serve it at the root. | `"/cxb"` |
-| `CAT_URL` | URL path prefix for the embedded Catalog SPA | `"/cat"` |
-| `ALLOWED_CORS_ORIGINS` | Comma-separated origins allowed to make cross-site requests. Empty allows only the same-host origin. | `""` |
-| `TRUSTED_PROXIES` | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is trusted (for real client IP behind nginx/an LB). Loopback is always trusted. An entry that does not parse is dropped without a warning, unlike in `ADMIN_IP_ALLOWLIST`, where it stops startup. A CIDR entry must name the network address: `10.0.0.0/24`, not `10.0.0.5/24`. | `""` |
+| `CXB_URL` | URL path prefix for the embedded CXB admin SPA. Set to `/` to serve it at the root. A prefix holding `..`, `//`, a space, a quote, `<`, `>`, `?`, `#` or `\` stops startup. | `"/cxb"` |
+| `CAT_URL` | URL path prefix for the embedded Catalog SPA, under the same rule as `CXB_URL` | `"/cat"` |
+| `ALLOWED_CORS_ORIGINS` | Comma-separated origins allowed to make cross-site requests, each `scheme://host[:port]`. Empty allows only the same-host origin. `*`, `null`, or an entry with a path, query or user name stops startup. | `""` |
+| `TRUSTED_PROXIES` | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is trusted (for real client IP behind nginx/an LB). Loopback is always trusted. An entry that does not parse, or a `/0` range, stops startup. A CIDR entry must name the network address: `10.0.0.0/24`, not `10.0.0.5/24`. | `""` |
 | `FORWARDED_FOR_HOP_COUNT` | Number of proxy hops in front of DMART. At least 1: 0 counts as 1. | `1` |
 | `OTLP_ENDPOINT` | OpenTelemetry collector endpoint for metrics/traces. Empty disables observability entirely. | `""` |
 
@@ -69,7 +69,7 @@ With `ASPNETCORE_URLS` set in the environment, that names the listen address ins
 | `DATABASE_DRIVER` | `postgresql` (or `postgres`) or `sqlite`; any other value stops startup. Unset, DMART picks PostgreSQL when `POSTGRES_CONNECTION` or `DATABASE_PASSWORD` is set or another `DATABASE_*` connection setting differs from its default, and SQLite otherwise; the startup log says which and why. | `""` (inferred) |
 | `SQLITE_PATH` | The SQLite database file, used only on SQLite. Relative paths resolve against the working directory; the packages use `/var/lib/dmart/dmart.db`. Keep it on a local disk, not NFS. | `"dmart.db"` |
 | `AUTH_CACHE_TTL` | Seconds the per-request user and session lookups are cached. 0 = check the database on every request. The node that ends a session or deactivates a user evicts at once; on other replicas the session or user keeps working for up to this long. | `5` |
-| `AUTHZ_CACHE_TTL` | Seconds a user's resolved permissions are cached. The node that changes them evicts at once; this bounds how stale other replicas can be. 0 = no TTL. | `60` |
+| `AUTHZ_CACHE_TTL` | Seconds a user's resolved permissions are cached. The node that changes them evicts at once; this bounds how stale other replicas can be. 0 turns the cache off: every request resolves permissions afresh. | `60` |
 
 **What SQLite costs.** Payload filters (`@payload.body.x:v`) scan every row, with no index, so their cost grows with the corpus. One writer runs at a time. `ILIKE` folds case for ASCII letters only. A number stored as a JSON string sorts as text. `sum` and `avg` are floating point. Semantic search and four aggregation reducers ([Query & Search](/query-search)) are PostgreSQL only. The database runs in WAL mode, which keeps `-wal` and `-shm` files beside it, so a file backup copies all three together (or use `dmart export`). It serves one node: the locks that let several DMART processes share a database are PostgreSQL's. Use PostgreSQL when a payload-filtered query over the whole corpus must stay under about 50 ms, or when write latency under concurrent writers must stay bounded.
 
@@ -87,6 +87,7 @@ On PostgreSQL, provide a full connection string with `POSTGRES_CONNECTION`, or l
 | `DATABASE_USERNAME` | Database username | `"dmart"` |
 | `DATABASE_PASSWORD` | Database password | `""` |
 | `DATABASE_NAME` | Database name | `"dmart"` |
+| `DATABASE_SSL_MODE` | TLS to PostgreSQL: `Disable`, `Allow`, `Prefer`, `Require`, `VerifyCA` or `VerifyFull`. Unset, `Require` for any host but `localhost`, a loopback address or a socket directory. `Require` encrypts but does not check the certificate; `VerifyFull` does. A server without TLS needs `Prefer` or `Disable`. Any other value stops startup. | `""` (by host) |
 | `DATABASE_POOL_SIZE` | Connection pool size. The pool opens at most this plus `DATABASE_MAX_OVERFLOW` connections. | `10` |
 | `DATABASE_MAX_OVERFLOW` | Connections allowed beyond `DATABASE_POOL_SIZE` | `10` |
 | `DATABASE_POOL_TIMEOUT` | Seconds to wait for a connection (Npgsql `Timeout`) | `30` |
@@ -124,7 +125,7 @@ Authentication is JWT Bearer with Argon2id password hashing. Session tokens are 
 | Setting | Description | Default |
 |---|---|---|
 | `JWT_SECRET` | **Deprecated; 1.9.0 removes it.** Signs session tokens only under `JWT_SIGNING_ALG=HS256`, which needs it. While set, the HS256 tokens it signed and the session and code hashes made with it still count, as `JWT_ACCEPT_HS256` says, so nobody is signed out. A new install leaves it out. Set, it must be at least 32 bytes and 10 distinct characters, and not the `change-me` placeholder. | `""` |
-| `JWT_ISSUER` | Expected `iss` claim. When it is an absolute `http(s)` URL, it is also the public base of the MCP OAuth discovery URLs, so behind a path prefix set it to the public URL (`https://host.example/dmart`). Changing it invalidates every token already issued. | `"dmart"` |
+| `JWT_ISSUER` | Expected `iss` claim. The public base of the MCP OAuth discovery URLs is the first of `JWT_ISSUER`, `OIDC_ISSUER` and `APP_URL` that is an absolute `http(s)` URL, else the request's host; behind a path prefix set `JWT_ISSUER` to the public URL (`https://host.example/dmart`). Changing it invalidates every token already issued. | `"dmart"` |
 | `JWT_AUDIENCE` | Expected `aud` claim | `"dmart"` |
 | `JWT_ACCESS_EXPIRES` | Access-token lifetime (seconds) | `2592000` (30d) |
 | `JWT_REFRESH_DAYS` | Refresh-token lifetime (days). Only `/oauth/token` issues refresh tokens; `/user/login` gives one long-lived access token. | `30` |
@@ -134,7 +135,7 @@ Authentication is JWT Bearer with Argon2id password hashing. Session tokens are 
 | `KEYS_DIR` | Where DMART keeps the keys it makes (see [Keys](#keys)), as an absolute path. Empty: `keys` in systemd's state directory (`/var/lib/dmart/keys` for the RPM and DEB packages), else `/var/lib/dmart/keys` when it exists and the account may enter it (the APK package's service makes it), else `keys` beside the `config.env` that `BACKEND_ENV` names when that directory may be written, else `~/.dmart/keys`. | `""` |
 | `MAX_SESSIONS_PER_USER` | Max concurrent sessions per user; past it the oldest sessions end | `5` |
 | `SESSION_INACTIVITY_TTL` | Idle seconds before a JWT is rejected and its session deleted (0 = disabled) | `0` |
-| `SESSION_MAX_LIFETIME_SECONDS` | Hard cap on the refresh-token chain from original login (0 = disabled) | `0` |
+| `SESSION_MAX_LIFETIME_SECONDS` | Hard cap on the `/oauth/token` refresh-token chain from original login (0 = disabled) | `2592000` (30d) |
 | `LOGOUT_ON_PWD_CHANGE` | Invalidate all sessions on password change | `true` |
 | `CSRF_PROTECT_COOKIE_AUTH` | Gate cookie-borne auth against cross-site requests (bearer-header callers unaffected) | `true` |
 
@@ -145,7 +146,7 @@ DMART makes the keys it needs itself at its first start, in `KEYS_DIR`: the dire
 - **The signing key, one per node:** an RSA key in `KEYS_DIR/signing-key.pem`, or in `OIDC_SIGNING_KEY_FILE` when a deployment names one it already has. It signs session tokens, and the OpenID Connect provider's tokens when that is on.
 - **Every node's public key, in the database:** each node registers its own at start and every five minutes, every node accepts a token any registered key signed, and `/oidc/jwks` lists them all. Nodes behind one load balancer share nothing but the database: a new node registers and is trusted, and no secret is copied between them. A key no node has registered again for longer than any token it signed can live, plus a day, drops out.
 - **The authenticator apps' key,** `KEYS_DIR/totp-key`, which every node needs the same copy of: see [Security Keys and Authenticator Apps](#security-keys-and-authenticator-apps).
-- **The one-time codes' hashing key,** in the database, made by the first node and shared by all. Session tokens are stored as a SHA-256 and need no key. Under `JWT_SIGNING_ALG=HS256` both are stored as an HMAC keyed from `JWT_SECRET` instead, for a service that looks a session or a code up itself.
+- **The one-time codes' hashing key,** in the database, made by the first node and shared by all; or `KEYS_DIR/otp-hash-key`, when an operator puts one there (32 or more random bytes, in base64). Every node then needs the same copy, and the database's key still checks codes issued under it. DMART never creates the file, and logs the key's id and source at start. Session tokens are stored as a SHA-256 and need no key. Under `JWT_SIGNING_ALG=HS256` both are stored as an HMAC keyed from `JWT_SECRET` instead, for a service that looks a session or a code up itself.
 
 Keep `KEYS_DIR` with the backups: a node that loses its signing key makes a new one at its next start, and the tokens it signed end.
 
@@ -171,9 +172,10 @@ An install whose services still use the secret sets `JWT_SIGNING_ALG=HS256`. Tha
 |---|---|---|
 | `MAX_FAILED_LOGIN_ATTEMPTS` | Wrong passwords and codes before an account is auto-locked (0 = never lock) | `5` |
 | `LOCKOUT_COOLDOWN_SECONDS` | Seconds with no sign-in attempt before a locked account unlocks (0 = locked until an admin unlocks) | `900` |
-| `AUTH_RATE_LIMIT_PER_MINUTE` | Per-address cap per 60s (HTTP 429 beyond it) on every route that takes a credential or sends a code — sign-in, codes, password reset, registration, social sign-in, `/oauth/*`, the OIDC sign-in form and `/oidc/token` — plus `/public/submit` and anonymous uploads. The LDAP face allows as many failed binds per address. At least 1. | `10` |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | Per-address cap per 60s (HTTP 429 beyond it) on every route that takes a credential or sends a code — sign-in, codes, password reset, registration, social sign-in, `/oauth/*`, the OIDC sign-in form and `/oidc/token` — plus `/public/submit`, anonymous uploads, the routes that change an account's keys, app or SSH keys, profile updates and self-deletion, WebSocket handshakes and `/ws/ticket`, and short links. The LDAP face allows as many failed binds per address. At least 1. | `10` |
 | `PUBLIC_RATE_LIMIT_PER_MINUTE` | Per-address cap on all `/public` calls per 60s. Behind a proxy it needs `TRUSTED_PROXIES`, or every visitor shares one bucket. 0 disables. | `600` |
-| `INTROSPECT_RATE_LIMIT_PER_MINUTE` | Per-address cap on `POST /oidc/introspect` per 60s, apart from the sign-in cap, since a service may introspect on every request it serves. Each call still authenticates its client. Behind a proxy it needs `TRUSTED_PROXIES`. 0 disables. | `600` |
+| `INTROSPECT_RATE_LIMIT_PER_MINUTE` | Per-address cap on `POST /oidc/introspect` and on the directory feed (`/managed/directory-feed`) per 60s, apart from the sign-in cap, since a service may introspect on every request it serves. Each call still authenticates its client. Behind a proxy it needs `TRUSTED_PROXIES`. 0 disables. | `600` |
+| `MCP_RATE_LIMIT_PER_MINUTE` | Cap on `/mcp` requests per 60s for each signed-in account (each address when none), apart from `PUBLIC_RATE_LIMIT_PER_MINUTE`. Past it, HTTP 429 with `Retry-After`. 0 disables; below 0 stops startup. | `120` |
 | `MAX_OTP_VERIFY_ATTEMPTS` | Guesses allowed against one OTP code, live or expired. Past them, every guess at it, the right code included, answers as a wrong code. 0 means 5: no code takes unlimited guesses. | `5` |
 | `LOCK_PERIOD` | Seconds a `PUT /managed/lock` stays held before another user can take it | `300` |
 | `REPAIR_LEGACY_LOCKOUTS_ON_START` | At startup, release the account locks an older release wrote as `is_active=false`. A no-op once repaired. | `true` |
@@ -233,6 +235,8 @@ A lock does not sign the user out: access tokens already issued keep working unt
 | `WEB_DEVICE_OTP` | A trusted browser for accounts of type `web`, for tightly secured instances. On, a web account signs in with its password, or through Google, Facebook or Apple, only from the browser it last signed in to with a one-time code, and only once its email or phone is verified. See [Trusted Browser](/access-control#trusted-browser-web_device_otp). | `false` |
 | `IS_REGISTRABLE` | Allow self-registration via `POST /user/create`, and the accounts `ENABLE_OTP_IMPLICIT_REGISTRATION` creates. Catalog links to its sign-up page only while it is on and `REGISTRATION_ENABLED_CHANNELS` names a channel. | `false` |
 | `IS_OTP_FOR_CREATE_REQUIRED` | Require a verified OTP for account creation, so each address a registrant gives is proved by a code. The server refuses to start with it off while `IS_REGISTRABLE=true`: anyone could then claim someone else's address before its owner registers. | `true` |
+| `ALLOW_ANONYMOUS_CHECK_EXISTING` | Whether `GET /user/check-existing` answers a caller with no session. False answers it `NOT_AUTHENTICATED`. | `true` |
+| `REQUIRE_STEP_UP_FOR_SELF_DELETE` | `POST /user/delete` needs the account's current `password` in its body, for an account that has one. Off, a body without one is accepted; a password that is sent is checked either way. | `false` |
 | `OTP_TOKEN_TTL` | One-time-password time-to-live (seconds). An expired code is never redeemed: sent after it, the code that was issued answers `OTP_EXPIRED` (308), and any other code answers as a wrong one. | `300` |
 | `OTP_LENGTH` | Digits in a one-time code, 4–9. Each digit fewer makes a code ten times easier to guess, so startup warns below 6. | `6` |
 | `ALLOW_OTP_RESEND_AFTER` | Minimum seconds between codes sent to one destination, counted separately for password reset and for every other purpose. A request inside it answers success and sends nothing. Replaces the retired `ALLOW_PASSWORD_RESET_RESEND_AFTER`. | `60` |
@@ -250,7 +254,7 @@ A lock does not sign the user out: access tokens already issued keep working unt
 | `USER_PROFILE_PAYLOAD_EDITABLE_FIELDS` | CSV of the only payload fields users may set on their own account, in the same three places. Any other field is protected, including one added to the user schema later. Empty: every field the protected list does not name. Both apply when both are set. | `""` |
 | `USER_PAYLOAD_SCHEMA` | The payload schema (in `management/schema`) a self-registered account gets, at `/user/create` and when a code sign-in creates the account (`ENABLE_OTP_IMPLICIT_REGISTRATION`). It is the only schema a user's own request may name: at sign-up, and on the profile while the record has none. Empty: users name no schema, and only an admin gives a user one. A value that is not a valid shortname stops the server from starting. See [User Profile Protection](/access-control#6-user-profile-protection). | `""` |
 | `ALLOWED_SUBMIT_MODELS` | CSV of `space.schema` pairs allowed for `/public/submit` and anonymous uploads, matched exactly, case included (empty = none). At start, dmart logs an `ALLOWED_SUBMIT_MODELS:` warning for each pair that is not `space.schema` or names a space that does not exist, which allows nothing, and each that names a schema the space does not hold, under which what is submitted is stored unvalidated. | `""` |
-| `USER_DELETION_MODE` | `soft` keeps a deleted user's row, marked deleted and stripped of contacts, password, mailbox, aliases, services and the `payload.body` fields the users folder's `unique_fields` names: the account leaves user listings and their totals, and stays in exports. `hard` deletes it with the entries and attachments the user owns (an entry with every attachment beneath it, whoever owns that), their history and the account's own, its sessions and locks; the history the user wrote on records that stay is kept, and the spaces, roles, groups, permissions and users it owned pass to `dmart`, as does a folder of its that holds another owner's entry. An admin's hard delete of a user who has created records needs `force: true`. `POST /user/delete`, a user deleting themself, takes only the records the user may delete, each judged as their own delete request would be; if any they own are left, the account is soft-deleted instead, and the answer says how many (`records_kept`). See [Deleting a user](/entity-lifecycle#deleting-a-user). | `"soft"` |
+| `USER_DELETION_MODE` | `soft` keeps a deleted user's row, marked deleted and stripped of contacts, password, mailbox, aliases, services, SSH keys, security keys, authenticator app, recovery codes, Google, Facebook and Apple links, and the `payload.body` fields the users folder's `unique_fields` names: the account leaves user listings and their totals, and stays in exports. `hard` deletes it with the entries and attachments the user owns (an entry with every attachment beneath it, whoever owns that), their history and the account's own, its sessions and locks; the history the user wrote on records that stay is kept, and the spaces, roles, groups, permissions and users it owned pass to `dmart`, as does a folder of its that holds another owner's entry. An admin's hard delete of a user who has created records needs `force: true`. `POST /user/delete`, a user deleting themself, takes only the records the user may delete, each judged as their own delete request would be; if any they own are left, the account is soft-deleted instead, and the answer says how many (`records_kept`). See [Deleting a user](/entity-lifecycle#deleting-a-user). | `"soft"` |
 
 **The rules file.** The JSON file at `REGEX_CONFIG_PATH` may hold `email`, `msisdn`, `password`, `password_hint`, `username` and `username_hint`:
 
@@ -271,7 +275,7 @@ A lock does not sign the user out: access tokens already issued keep working unt
 
 ### Admin Accounts
 
-Accounts of type `admin` sign in with their password and a one-time code, both checked: once the password checks out, the server sends the code. An admin with a security key or an authenticator app is sent no code; the key or app takes its place (see [Security Keys and Authenticator Apps](#security-keys-and-authenticator-apps)). An admin resets its password by code only while `force_password_change` is set on the account, which only a global admin, or the active admin that created the account, may set.
+Accounts of type `admin` sign in with their password and a one-time code, both checked: once the password checks out, the server sends the code. An admin with a security key or an authenticator app is sent no code; the key or app takes its place (see [Security Keys and Authenticator Apps](#security-keys-and-authenticator-apps)). An admin resets its password by code only while `force_password_change` is set on the account, which only a global admin, or the active admin that created the account, may set, and only from inside `ADMIN_IP_ALLOWLIST`.
 
 Management's users, roles, permissions and groups are for accounts of type `admin` and the built-in `dmart`. Another account's grants on them count only through the two exemptions below (see [The Management Space](/access-control#the-management-space)). At every start the log names, as `MANAGEMENT_ADMIN_ONLY`, each role whose grants there the rule limits, and `dmart check management hard` counts the accounts that hold each.
 
@@ -290,10 +294,12 @@ A security key, a passkey or an authenticator app is an account's second factor,
 |---|---|---|
 | `PASSKEYS_FOR` | Who may add a security key or passkey: `all`, or `admins` for a deployment whose users sign in through a mobile app that cannot use keys yet. Narrowing it takes no key away. A bot never adds one. | `all` |
 | `TOTP_FOR` | Who may add an authenticator app: `all`, `admins` or `none`. Narrowing it takes no app away. | `all` |
-| `ADMIN_PASSKEY_REQUIRED` | An admin without a key adds one to finish signing in, and gets no session until it does; while it is on, an admin keeps its last key. Needs `APP_URL` on `https`. Turn it on once the admins have keys, or when each can add one at its next sign-in. | `false` |
-| `WEBAUTHN_RP_ID` | The domain keys belong to. Empty, it is the host of `APP_URL`, and on the OpenID Connect and MCP sign-in pages the host of `OIDC_ISSUER`. Set it to a parent domain the two share when one key should serve both; a domain that is not the host or a parent of it turns keys off there. Changing it later means every account adds its keys again. | `""` |
+| `ADMIN_PASSKEY_REQUIRED` | An admin without a key adds one to finish signing in, and gets no session until it does; while it is on, an admin keeps its last key. Needs `APP_URL` on `https` with a domain name, not an IP address, or the server does not start. Turn it on once the admins have keys, or when each can add one at its next sign-in. | `false` |
+| `WEBAUTHN_RP_ID` | The domain keys belong to. Empty, it is the host of `APP_URL`, and on the OpenID Connect and MCP sign-in pages the host of `OIDC_ISSUER`. Set it to a parent domain the two share when one key should serve both; a domain that is not the host or a parent of it turns keys off there. With `APP_URL` set, a domain that is neither its host nor a parent of it stops startup. Changing it later means every account adds its keys again. | `""` |
 | `WEBAUTHN_ANDROID_APPS` | Android apps that sign in with the account's keys, comma-separated, each the package and the SHA-256 fingerprint of its signing certificate as `keytool -list -v` prints it (`com.example.app:AB:CD:…`). DMART serves `/.well-known/assetlinks.json` for them. | `""` |
 | `WEBAUTHN_IOS_APPS` | iOS apps that sign in with the account's keys, comma-separated, each `TEAMID.bundle.id`. DMART serves `/.well-known/apple-app-site-association` for them. | `""` |
+| `WEBAUTHN_ANDROID_HANDLE_ALL_URLS` | Also grant the listed Android apps `delegate_permission/common.handle_all_urls` (App Links) in `/.well-known/assetlinks.json`. Off, they get `delegate_permission/common.get_login_creds` only. | `false` |
+| `REQUIRE_STEP_UP_FOR_PASSKEY_RESET` | A global admin resetting another account's keys (`POST /user/passkeys/reset`) proves who it is with its password, a key or an app code, even when it has no key or app of its own. One with a key or app always does. | `false` |
 
 The phone reads the two `/.well-known/` files from `https://<the key's domain>/.well-known/`, so a proxy in front of DMART must pass that path through (see [Keys in Mobile Apps](/api-docs#keys-in-mobile-apps)).
 
@@ -304,11 +310,11 @@ The phone reads the two `/.well-known/` files from `https://<the key's domain>/.
 
 ### Password Hashing
 
-These set how new hashes are made. A stored hash keeps its own parameters, so changing them never invalidates a password.
+These set how new hashes are made. A stored hash keeps its own parameters, so changing them never invalidates a password; but a stored or imported Argon2id hash whose parameters are outside the ranges below does not verify.
 
 | Setting | Description | Default |
 |---|---|---|
-| `PASSWORD_HASH_MEMORY_KB` / `PASSWORD_HASH_ITERATIONS` / `PASSWORD_HASH_PARALLELISM` | Argon2id cost (OWASP's recommended settings) | `19456` / `2` / `1` |
+| `PASSWORD_HASH_MEMORY_KB` / `PASSWORD_HASH_ITERATIONS` / `PASSWORD_HASH_PARALLELISM` | Argon2id cost (OWASP's recommended settings): memory 7168–262144 KiB, iterations 1–16, parallelism 1–64. A value outside them stops startup. | `19456` / `2` / `1` |
 | `PASSWORD_HASH_MEMORY_BUDGET_MB` | Ceiling on the hashing memory in use at once; hashes past it wait. 0 = half the memory available to the process. | `0` |
 | `PASSWORD_HASH_QUEUE_TIMEOUT_SECONDS` | How long a hash waits for budget before the request gets a 503 with `Retry-After` | `30` |
 | `PASSWORD_REHASH_ON_LOGIN` | After a successful login, rehash a password stored with other parameters | `true` |
@@ -363,20 +369,21 @@ Email and SMS each have an on/off switch, `IS_SMTP_ENABLED` and `IS_SMPP_ENABLED
 |---|---|---|
 | `LOG_FORMAT` | `"text"` (human-readable) or `"json"` (structured JSON lines). Unset, it is `json` under systemd. With `LOG_FILE` set, output is always JSON. | `"text"` |
 | `LOG_LEVEL` | `trace`, `debug`, `information`, `warning`, `error`, `critical`, `none` | `"information"` |
-| `LOG_FILE` | Log file path. Empty = stdout only (container/journald friendly). Set, the file gets every log line, and each request's access line carries its request and response bodies (JSON, up to 32 KB each, as `LOG_BODIES` says) with secrets masked. | `""` |
+| `LOG_FILE` | Log file path. Empty = stdout only (container/journald friendly). Set, the file gets every log line, and each request's access line carries its request and response bodies (JSON, up to 32 KB each, as `LOG_BODIES` says) with secrets masked. DMART creates it readable by its owner only, and refuses one that is a symbolic link. | `""` |
+| `MASK_OTP_LOG_DESTINATIONS` | Mask the phone or email in `/user/otp-request`'s log line when it answers success without sending a code: an email keeps its first letter and domain, a phone its last four digits. | `false` |
 | `LOG_BODIES` | Which bodies `LOG_FILE`'s access lines keep: `all`, `requests` (request bodies only) or `none`. A body left out reads `{"_omitted": "LOG_BODIES"}`; the headers, status, duration and user stay. For a log shipped to a log store, `none` keeps query answers and records out of it. Any other value stops the server from starting. | `"all"` |
 | `LOG_MAX_BYTES` | Max file size before rotation. 0 disables rotation. | `1073741824` (1 GB) |
 | `LOG_BACKUP_COUNT` | Rotated archive retention (< 0 unlimited, 0 truncate, > 0 keep N) | `-1` |
 
 **The access line.** Each request logs one line carrying its `X-Correlation-ID`, the header the response returns. A preflight `OPTIONS` request gets none, nor does a page of cxb or catalog: a path under `CXB_URL` or `CAT_URL` with no file extension, unless the app is served at `/`. The apps' own files get none either; a file missing there, a stale script say, is logged with its 404, and `config.json` with its 200. In JSON, `props.duration` is in milliseconds. Secrets are masked in bodies, headers and query strings: a body field is masked when its name is a known secret (`code`, `reset_code` and `verification_code` among them, though not the number in a response's `error` object, which is dmart's error code and stays readable), ends in `password`, `secret`, `_hash`, `_token`, `_otp` or `_key`, or is one a history diff masks (see [`history`](/query-search#history)), such as `passwordConfirm`, `pwd`, `pin`, `otpCode` or `apiKey`, unless it ends like a name that only talks about a secret: `password_hint`, `token_type` and `otp_length` stay readable, as do others ending in `_hint`, `_type`, `_length`, `_rules` and the like. A header is masked when it is `authorization`, `cookie`, `location` or another listed one, or its name contains `key`, `auth`, `token`, `secret`, `password`, `passwd`, `cookie`, `session`, `signature` or `credential` anywhere (`x-keyauth` included). A string in a body that is a URL (`https://…?token=…`) keeps its address, and each of its query and fragment parameters is masked by the query string's rule, and also when it is `sig`, `signature`, `key`, `auth` or `session`, so a payment or signed link is logged without its token. A masked value reads `******`. The response bodies of `GET /user/profile` and of the directory feed are never captured.
 
-**Personal data.** `/user/otp-request` logs the full phone number or email whenever it answers success without sending a code: an unknown or unusable account, a request inside the resend wait, the daily cap. It needs no sign-in, so anyone can make it write contacts to the log. A `LOG_FILE` is created with the process's default permissions, often readable by every local user. Treat the log as personal data: restrict who reads it, and keep it for a short time.
+**Personal data.** `/user/otp-request` logs the full phone number or email whenever it answers success without sending a code: an unknown or unusable account, a request inside the resend wait, the daily cap. It needs no sign-in, so anyone can make it write contacts to the log, unless `MASK_OTP_LOG_DESTINATIONS=true`, which keeps only an email's first letter and domain, and a phone's last four digits. DMART creates a `LOG_FILE` readable by its owner only, and refuses one that is a symbolic link; a file already there keeps its permissions. Treat the log as personal data: restrict who reads it, and keep it for a short time.
 
 ## Third-Party Integrations
 
 ### OAuth / Social Login
 
-Leaving a provider’s `CLIENT_ID` blank disables it cleanly — its endpoints return a "provider not configured" error instead of attempting an outbound call. Social sign-in never creates an account: it reaches an existing one — by its `<provider>_<id>` shortname, by a provider id linked at an earlier sign-in, or the first time by a verified email — and is refused when none matches.
+Leaving a provider’s `CLIENT_ID` blank disables it cleanly — its endpoints return a "provider not configured" error instead of attempting an outbound call. Social sign-in never creates an account: it reaches an existing one — by its `<provider>_<id>` shortname, by a provider id linked at an earlier sign-in, or the first time by a verified email — and is refused when none matches. An account that has a password is found by email only once its own email is verified.
 
 | Setting | Description | Default |
 |---|---|---|
@@ -404,9 +411,9 @@ DMART can serve its users as a read-only LDAP directory, keep a replica of anoth
 
 | Setting | Description | Default |
 |---|---|---|
-| `LDAP_PORT` / `LDAPS_PORT` | Plain LDAP (with StartTLS once a certificate is set) and implicit-TLS ports. 0 = off. | `0` / `0` |
+| `LDAP_PORT` / `LDAPS_PORT` | Plain LDAP (with StartTLS once a certificate is set) and implicit-TLS ports. 0 = off. Under the packaged systemd unit, a port below 1024 needs a drop-in with `AmbientCapabilities=CAP_NET_BIND_SERVICE`. | `0` / `0` |
 | `LDAP_HOST` | Address the LDAP listeners bind to | `"127.0.0.1"` |
-| `LDAP_TLS_CERT_FILE` / `LDAP_TLS_KEY_FILE` | PEM certificate chain and key; re-read when they change on disk | `""` |
+| `LDAP_TLS_CERT_FILE` / `LDAP_TLS_KEY_FILE` | PEM certificate chain and key; re-read when they change on disk. TLS 1.2 or 1.3. A key file others may write is refused; one they may read is warned about. | `""` |
 | `LDAP_TRUSTED_PEERS` | Addresses of the deployment's own directory clients: exempt from the failed-bind limit, and may bind over cleartext | `"127.0.0.0/8,::1"` |
 | `LDAP_BASE_DN` | Base of the tree: users under `ou=people`, groups under `ou=groups` | `"dc=dmart"` |
 | `LDAP_SERVICE_ACCOUNTS` | Bot users that may bind as `cn=<name>,ou=services` and read the whole directory | `""` |
@@ -416,11 +423,14 @@ DMART can serve its users as a read-only LDAP directory, keep a replica of anoth
 | `USER_SERVICES` | Services a user can be granted (e.g. `mail,matrix`). Empty accepts any lowercase name. | `""` |
 | `USER_MAIL_DOMAINS` | Mail domains a user's mailbox and aliases must be in. Empty accepts any. | `""` |
 | `USER_SERVICE_GRANTERS` | `service:role` pairs naming who may grant each service. A service with no pair is global-admin only. | `""` |
-| `DIRECTORY_FEED_READERS` | On a primary: bot users that may read `/managed/directory-feed`, password hashes included. Empty turns the feed off. | `""` |
-| `DIRECTORY_REPLICA_OF` | On a replica: the primary's base URL. Empty = not a replica. | `""` |
+| `DIRECTORY_FEED_READERS` | On a primary: bot users that may read `/managed/directory-feed`. Empty turns the feed off. It carries password hashes, except those of admin accounts, accounts holding a global admin's grant, and bots that read the feed or hold roles without being an LDAP service account or SSH reader. | `""` |
+| `DIRECTORY_FEED_IP_ALLOWLIST` | On a primary: the addresses and CIDR ranges the feed answers, comma-separated. Empty: any address. An entry that does not parse stops startup. | `""` |
+| `DIRECTORY_FEED_ALLOW_HTTP` | On a primary: serve the feed over plain `http` to a peer that is not on loopback, only together with `DIRECTORY_FEED_IP_ALLOWLIST`; without both, such a peer is answered 403. Only over a private link such as WireGuard. | `false` |
+| `DIRECTORY_REPLICA_OF` | On a replica: the primary's base URL, `https` unless it is a loopback address. Redirects are not followed. Empty = not a replica. | `""` |
+| `DIRECTORY_REPLICA_ALLOW_PLAINTEXT_HTTP` | On a replica: accept an `http://` `DIRECTORY_REPLICA_OF` that is not loopback, which otherwise stops startup. Only over a private link such as WireGuard. | `false` |
 | `DIRECTORY_REPLICA_SHORTNAME` / `DIRECTORY_REPLICA_PASSWORD` | The bot account the replica signs in to the primary as | `""` |
 | `DIRECTORY_REPLICA_INTERVAL_SECONDS` | Seconds between polls of the primary | `30` |
-| `DIRECTORY_REPLICA_MAX_STALENESS_HOURS` | Hours a replica keeps answering binds after its last good sync. 0 = no limit. | `24` |
+| `DIRECTORY_REPLICA_MAX_STALENESS_HOURS` | Hours a replica keeps answering binds after its last good sync. 0 = no limit; below 0 stops startup. | `24` |
 | `OIDC_ISSUER` | Public base URL of the OpenID Connect provider, `https` unless it is a loopback address. Empty = off. | `""` |
 | `OIDC_SIGNING_KEY_FILE` | A PEM RSA key to sign with instead of `KEYS_DIR/signing-key.pem`, for a deployment that already has one: session tokens, and the provider's ID and access tokens. Created on first start when missing. Each node has its own (see [Keys](#keys)). | `""` |
 | `OIDC_SIGNING_KEY_PREVIOUS_FILE` | A key this node signed with before: published in `/oidc/jwks` and accepted on what it signed, never used to sign. Must name an existing file, of 2048 bits at least. | `""` |
@@ -433,7 +443,7 @@ A user's `mailbox`, `mail_aliases` and `services` are described under [Mailbox, 
 
 - **Read-only.** Every write, and the Password Modify operation, is refused with `unwillingToPerform`; users change through DMART. Only LDAPv3 simple binds are accepted, not SASL.
 - **The tree.** Users are `uid=<shortname>,ou=people,<base>`, matched whatever the case. Groups are `cn=<group>,ou=groups,<base>` (`groupOfNames`). Service accounts bind as `cn=<name>,ou=services,<base>`. A user entry carries `cn`, `sn`, `givenName`, `displayName`, `mail`, `mailAlias`, `mobile`, `authorizedService`, `isActive`, `entryUUID`, `memberOf` and the SSH keys, among others. A deactivated account's entry is still there, with `isActive: FALSE` and no keys; only a deleted account's is gone, so a client that must not see it filters on `(isActive=TRUE)`.
-- **Who reads what.** An anonymous bind reads only the root DSE and the schema. A user bound with their password reads their own entry. Only the `LDAP_SERVICE_ACCOUNTS`, which must be bots binding from `LDAP_TRUSTED_PEERS`, read the whole directory. An `LDAP_SSH_READERS` bot reads the people its service is granted, and no more ([below](#ssh-keys-for-git-and-servers)).
+- **Who reads what.** An anonymous bind reads only the root DSE and the schema. A user bound with their password reads their own entry. Only the `LDAP_SERVICE_ACCOUNTS`, which must be bots binding from `LDAP_TRUSTED_PEERS`, read the whole directory. An `LDAP_SSH_READERS` bot reads the people its service is granted, and no more ([below](#ssh-keys-for-git-and-servers)). An account of type `admin` or holding a global admin's grant, one that must change its password, and one locked to a device cannot bind (`invalidCredentials`), nor can a service account or SSH reader holding a global admin's grant; a bound connection drops to anonymous when one of these comes to hold. A user entry carries `changePasswordRequired`.
 - **TLS.** Once a certificate is set, a password bind over a connection still in cleartext gets `confidentialityRequired` (13), except from the trusted peers.
 - **Connections.** At most 32 are open from one address outside the trusted peers, and 512 in all. One that has not bound idles out after 30 seconds, and a bound one after 15 minutes. A connection bound with a password is checked again every 5 minutes, and drops to anonymous after a password change or reset, the end of the account's sessions, or its deactivation, so a long-lived client must be ready to bind again.
 - **Failed binds.** An address outside the trusted peers gets `AUTH_RATE_LIMIT_PER_MINUTE` failed binds a minute. While binds still being checked hold all of those that remain, a new bind waits up to 10 seconds. Once the minute's failures are spent, every bind gets `busy` (51) until the minute ends. A failed bind counts toward the account's [lockout](/access-control#lockout), except one that repeats one of the account's last two wrong passwords within the hour, which is how a device with a stale saved password looks.
@@ -441,10 +451,10 @@ A user's `mailbox`, `mail_aliases` and `services` are described under [Mailbox, 
 
 #### Directory replicas
 
-- **Before the first sync**, a replica answers every LDAP lookup and bind with `unavailable` (52), so a mail server defers mail rather than bouncing it. `/health/ready` answers 503 until then, and reports `directory_replica_synced_at` once ready.
-- **Once its copy is older than `DIRECTORY_REPLICA_MAX_STALENESS_HOURS`**, binds answer `unavailable`, and lookups keep working.
+- **Before the first sync**, a replica answers every LDAP lookup and bind with `unavailable` (52), so a mail server defers mail rather than bouncing it. `/health/ready` answers 503 until then, and once ready reports `directory_replica_synced_at` to a caller on the replica's own host.
+- **Once its copy is older than `DIRECTORY_REPLICA_MAX_STALENESS_HOURS`**, binds answer `unavailable`, lookups keep working without SSH keys, an SSH reader's searches answer `unavailable`, connections bound as a user or SSH reader are dropped, and `/health/ready` answers 503.
 - **Lockout counters stay local** to the replica, and a bind there does not upgrade an imported `{SSHA}` hash. The primary upgrades it at the owner's next sign-in on the primary, and the replica picks that up.
-- **Users edited on the replica** are overwritten from the primary. Keep the replica's own HTTP API on loopback.
+- **A replica serves LDAP, `/` and `/health/*` only:** its HTTP API, `/mcp`, `/docs`, OpenID Connect, WebSocket and plugin routes are off. Users change on the primary.
 
 #### SSH keys for git and servers
 
@@ -456,7 +466,7 @@ Users keep their SSH public keys in DMART (see [SSH Keys](/api-docs#ssh-keys)), 
 | `sshPublicKey` | The keys for servers, with the `ldapPublicKey` class (OpenSSH-LPK), on an entry that has one |
 
 - **Servers read `sshPublicKey`** unless told otherwise, so it holds only the keys meant for them. A Gitea pointed at it would lack keys; a server pointed at `gitSshPublicKey` would let people in on keys they never meant for it.
-- **An inactive account's entry has neither,** and an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others) never has `sshPublicKey`, since sshd asks for the keys of whatever name signs in.
+- **An inactive account's entry has neither, nor does a bot's or one with `force_password_change` set,** and an account named as a server's own (`root`, `postgres`, `dmart`, `ubuntu` and others) never has `sshPublicKey`, since sshd asks for the keys of whatever name signs in.
 - **Gitea** binds as an `LDAP_SERVICE_ACCOUNTS` account, with the user filter `(&(objectClass=dmartUser)(isActive=TRUE)(authorizedService=gitea)(uid=%s))` and "Public SSH Key Attribute" `gitSshPublicKey`.
 - **A replica** carries the keys, a poll behind its primary. Upgrade every replica before a client reads keys from it: an older one serves none, and Gitea removes the keys its source stops naming.
 
@@ -533,13 +543,13 @@ The channels file is a JSON array:
 ]
 ```
 
-- **Patterns** are regular expressions, matched anywhere in the path and ignoring case. Each is tried on the path as sent and without its trailing slash; for a request with no key, also with doubled slashes collapsed. A match is cut off after 100 ms and counts as no match. A pattern that does not compile is logged and dropped.
+- **Patterns** are regular expressions, matched anywhere in the path and ignoring case. Each is tried on the path as sent and without its trailing slash; for a request with no key, also with doubled slashes collapsed. A match cut off after 100 ms refuses the request (403). A pattern that does not compile is logged and dropped.
 - **With `ENABLE_CHANNEL_AUTH=true`:**
   - a request with no `x-channel-key` is refused with 403 when any channel's pattern matches its path, and passes otherwise;
   - a key that no channel lists is refused with 403;
   - a known key passes only on a path one of its channel's patterns matches.
 - **`/health`** is never gated.
-- **A missing or invalid file** means no channels: requests without a key pass, and every request with one is refused.
+- **With `ENABLE_CHANNEL_AUTH=true`, a channels file that is missing, does not parse or lists no channels** stops startup.
 
 ## Miscellaneous
 
@@ -547,7 +557,9 @@ The channels file is a JSON array:
 |---|---|---|
 | `ENFORCE_FOLDER_CONTENT_POLICY` | Enforce a folder’s content-policy arrays on create/update/move. False = dry-run (violations warn-logged but allowed). | `true` |
 | `ENABLE_INNER_JOIN_PUSHDOWN` | Push eligible inner joins into SQL as correlated EXISTS semi-joins. False forces the in-memory fallback. | `true` |
-| `ENABLE_MCP` | Expose the Model Context Protocol surface: `/mcp`, the OAuth 2.1 authorization server (`/oauth/*`) and its `/.well-known/oauth-*` discovery documents. False leaves all of them unmapped (`INVALID_ROUTE`, HTTP 404). | `false` |
+| `ENABLE_MCP` | Expose the Model Context Protocol surface: `/mcp`, the OAuth 2.1 authorization server (`/oauth/*`) and its `/.well-known/oauth-*` discovery documents. False leaves all of them unmapped (`INVALID_ROUTE`, HTTP 404). With a `LISTENING_HOST` that is not loopback, one of `JWT_ISSUER`, `OIDC_ISSUER` and `APP_URL` must be an absolute `https` URL (or `http` on a loopback host), or the server refuses to start. | `false` |
+| `ENABLE_API_DOCS` | Serve the OpenAPI document at `/docs/openapi.json` and a read-only viewer at `/docs`. Unset, they are served only when `ASPNETCORE_ENVIRONMENT` names an environment other than `Production`, such as `Development`. | `""` (off) |
+| `EVENT_OUTBOX_PARKED_RETENTION_DAYS` | Days a parked after-hook delivery stays in `event_outbox` before it is deleted (see [Plugins](/plugins)). 0 keeps them. | `30` |
 | `IMPORT_MAX_ENTRIES` | Reject zip imports declaring more than this many entries (decompression-bomb guard). 0 disables. | `500000` |
 | `IMPORT_MAX_UNCOMPRESSED_BYTES` | Reject zip imports whose uncompressed size exceeds this, declared or as actually unpacked. 0 disables. | `2147483648` (2 GiB) |
 | `PARQUET_ROW_GROUP_ROWS` | Rows per row group in a Parquet export | `50000` |

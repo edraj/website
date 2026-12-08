@@ -17,7 +17,7 @@ Locator = ( resource_type , space_name , subpath , shortname )
 |---|---|---|
 | `resource_type` | File type / class | One of the 31 resource types (see §6). Discriminates the entry's shape and which table/validation applies. |
 | `space_name` | Drive / tenant | Top-level container. Every entry belongs to exactly one space. The shortname characters, 1–32 chars. |
-| `subpath` | Folder path | Hierarchical, slash-separated (e.g. `/users/employees`). The shortname characters plus `/`, 1–128 chars. Stored with a leading slash internally; the leading slash is stripped on the wire. |
+| `subpath` | Folder path | Hierarchical, slash-separated (e.g. `/users/employees`). The shortname characters plus `/`, 1–128 chars without its outer slashes and at most 130 with them, with no empty segment (`//`). Stored with a leading slash internally; the leading slash is stripped on the wire. |
 | `shortname` | Filename | Unique within `(space, subpath)`. Allowed characters: `a–z A–Z 0–9 _` plus Arabic letters, Arabic-Indic digits and Arabic diacritics, 1–64 chars. |
 
 `/managed/request` refuses a name that breaks these rules with `INVALID_DATA`.
@@ -103,7 +103,7 @@ Regardless of resource type, every entry inherits this common set of fields (the
 | Field | Type | Purpose |
 |---|---|---|
 | `shortname` | string | Identifier, unique within `(space, subpath)`. |
-| `uuid` | UUID | Permanent primary key. Never changes, even on rename or move. |
+| `uuid` | UUID | Permanent primary key. Never changes, even on rename or move. A create that names a uuid keeps it only for a global admin; anyone else's record gets a new one. |
 | `is_active` | bool | Soft-active flag. The `is_active` permission condition checks it. |
 | `slug` | string | Optional URL-friendly alias. Neither unique nor checked against a pattern: `byslug` returns the first match from any space, and `404` when the caller may not read that one. To make slugs unique in a folder, give it `unique_fields: [["slug"]]` (see [Folders](/folders#uniqueness)). |
 | `displayname` | Translation | Per-language labels (`en`, `ar`, `ku`), e.g. `{ "en": "Articles", "ar": "مقالات" }`. |
@@ -128,7 +128,7 @@ Regardless of resource type, every entry inherits this common set of fields (the
 
 The **Payload** is where an entry's real content lives. What `body` holds depends on whether the record is an entry or an attachment:
 
-- **An entry's body is inline** — a JSON object, or text for a `markdown`, `html` or `text` content type. If `schema_shortname` is set, the body is validated against that JSON Schema on every create and update. Schemas are read from the space's `/schema` folder only (`folder_rendering` from management's); a name with no schema there is saved unchecked, and `schema_shortname` itself must be a valid shortname. `dmart migrate` moves a schema kept anywhere else into `/schema`, and until it runs, every start warns about it. An entry holds no file bytes. A file uploaded for an entry through `/managed/resource_with_payload` must be JSON, and becomes its body; this holds for every entry type, `csv`, `jsonl`, `sqlite` and `parquet` included. Anything else is refused with `INVALID_DATA`.
+- **An entry's body is inline** — a JSON object, or text for a `markdown`, `html` or `text` content type. If `schema_shortname` is set, the body is validated against that JSON Schema on every create and update, and a payload that names a schema the space has must carry a body (`INVALID_DATA`). Schemas are read from the space's `/schema` folder only (`folder_rendering` from management's); a name with no schema there is saved unchecked, and `schema_shortname` itself must be a valid shortname. `dmart migrate` moves a schema kept anywhere else into `/schema`, and until it runs, every start warns about it. An entry holds no file bytes. A file uploaded for an entry through `/managed/resource_with_payload` must be JSON, and becomes its body; this holds for every entry type, `csv`, `jsonl`, `sqlite` and `parquet` included. Anything else is refused with `INVALID_DATA`.
 
 - **An attachment can hold a file.** A `media`, `data_asset` or other attachment uploaded through `/managed/resource_with_payload` keeps the file's bytes, and its `payload.body` becomes the file name `<shortname>.<ext>`. `content_type` comes from the upload's MIME type or extension (`binary` when neither is known), and `checksum` holds the file's SHA-256. The bytes are read back through the payload route (see §7).
 
@@ -176,7 +176,7 @@ A string field, or the items of an array, can hold the shortnames of entries in 
 |---|---|
 | `subpath` | Required. The folder whose entries' shortnames are the allowed values: the entries directly in it, its subfolders among them. |
 | `subfolders` | `true`: the values are the entries anywhere beneath `subpath`, as a permission's subpath covers its subtree, and a folder is never one. `"/products"` then takes every seller's products in `/products/<seller>`, not the sellers' folders, and `"/"` takes the whole space. |
-| `space_name` | The folder's space. Defaults to the space of the entry being written. |
+| `space_name` | The folder's space. Defaults to the space of the entry being written. Another space works only in a global admin's write, and a lookup into `management`'s root or `/integrations` never matches. |
 | `strict` | `true`: a create or update is refused when a value is not the shortname of one of those entries. Without it, the keyword only shapes the form in cxb. |
 
 - **The error names the field:** `/permissions/1: x-dmart-lookup: 'view_usr' is not an entry in acme/ccp_agent_permissions`, and with `subfolders`, `… is not an entry in acme/products or beneath it`. The check runs only on a body the rest of the schema accepts, so a value of the wrong type is reported once, by the schema.
@@ -185,7 +185,7 @@ A string field, or the items of an array, can hold the shortnames of entries in 
 - **In cxb** the field becomes a search-and-pick list of the folder's entries, single or multiple; with `subfolders`, of the entries beneath it, folders left out and each shortname listed once. More than 100 choices are searched on the server as you type.
 - **`$ref`:** the keyword can sit in `$defs`. A local `$ref` to it is followed, by the server and by cxb.
 - **Where the server finds it:** under `properties`, `additionalProperties`, `items` and `prefixItems`, in every part of an `allOf`, in the `anyOf` and `oneOf` branches the value matches, and in the `then` or `else` that applies to it.
-- **What the check reveals:** it reads the folder as the server, not as the writer, so it tells the writer only whether a shortname exists there.
+- **Judged as the writer:** a value must be an entry the writer can read; one hidden from the writer is refused as one that is not there. A global admin's write accepts any entry. A write checks at most 1,000 distinct lookup values.
 - **Management folders are not checked.** dmart's own users, roles, groups and permissions are not stored as entries. A lookup into management's `/users`, `/roles`, `/groups` or `/permissions` gets the picker in cxb, but the server does not check it.
 
 ### Type-specific extensions
@@ -266,7 +266,7 @@ Every attachment carries the same meta as an entry (its owner is whoever created
 
 **An address already in use.** An entry create refuses any address that is taken. An attachment create depends on what holds it:
 
-- **An attachment of the same type** is replaced in place. That needs `update` permission on it. It keeps its owner and owner group, and its ACL unless the request gives one.
+- **An attachment of the same type** is updated in place. That needs `update` permission on it. It keeps its uuid, creation time, owner, owner group and file, its ACL unless the request gives one, and every field the request leaves out.
 - **An attachment of a different type** makes the create fail with `SHORTNAME_ALREADY_EXIST`.
 
 **Reading one.** `/managed/entry`, `byuuid` and `byslug` read entries only. An attachment comes back with its parent under `retrieve_attachments=true`, from a query of `type: "attachments"`, or, for its file, from `/managed/payload/<type>/<space>/<subpath>/<shortname>.<ext>` (see [API](/api-docs)).

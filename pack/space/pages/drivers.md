@@ -192,7 +192,7 @@ var entry = await adapter.LoadAsync("products", "/catalog", "widget_42",
 **Reads and listings** follow the server's permission rules:
 
 - **Owning a row does not list it.** A listing follows the grants' resource types and conditions. An `own` grant lists the rows the actor owns by name, an `own_group` grant those its groups own; neither lists the actor's own user record, which `GetProfileAsync` serves without a grant.
-- **An ACL that denies `view` or `query`** keeps a row or a space out of every listing, whatever grant admits it. The SDK exempts no one from a deny.
+- **An ACL that denies `view` or `query`** keeps a row or a space out of every listing, whatever grant admits it. Listings exempt no one, a global admin included. A read or write by name is refused by any entry that denies its action, whatever another entry allows, except to a global admin.
 - **A grant with `filter_fields_values`** lists no row, reads no record and admits no write, except on folders and spaces: the SDK does not evaluate row filters. Read and write those rows through the HTTP API.
 - **`__current_user__` and `__current_user__owner__`** resolve as on the server. Neither resolves for the anonymous actor or to a name of the form `__name__`, nor the owner word for an account no one owns, and a subpath that names one then reaches nothing.
 - **Subpaths.** A grant on a space's root lists the whole space; an empty subpaths list (`{"S": []}`) reaches nothing. The spaces listing counts only grants that hold `view` or `query` and reach something.
@@ -226,7 +226,7 @@ var entry = await adapter.LoadAsync("products", "/catalog", "widget_42",
 - **Deletes and moves carry what hangs off the record,** in one transaction and in the system context too: a delete takes the record's attachments, history and lock, a move carries them, and a folder's delete or move takes everything beneath it.
 - **Tickets.** A ticket created on, or put on, a workflow starts at the workflow's initial state.
 - **Relationships.** Every target a create names, or an update adds, must be a record the caller may read: an entry, or a user, role, group, permission or space, looked up in its own table and judged at its place in management (a space at its own root). A global admin reads every target that exists.
-- **Locks and history.** The anonymous actor takes no lock, and `AppendHistoryAsync` takes `update` on the record.
+- **Locks and history.** The anonymous actor takes no lock and releases none, nor does a deactivated or deleted account, and `AppendHistoryAsync` takes `update` on the record.
 
 What each refusal throws:
 
