@@ -130,7 +130,7 @@ A query that leaves out `limit` gets `DEFAULT_QUERY_LIMIT` rows (10 by default).
 
 - **`search`** is an expression in DMART's search syntax (see [Query & Search](/query-search)). To list everything, leave it out: `"*"` is a plain word, and matches only records that contain a literal asterisk.
 - **`retrieve_json_payload`** is `false` by default, so entries come back with their `payload` (`content_type`, `schema_shortname`, `checksum`) but without its `body`. Users, roles, groups, permissions, spaces and attachments always carry their body.
-- **`retrieve_attachments: true`** adds the attachments the caller may read to each record, as `attachments: {<resource_type>: [records]}`.
+- **`retrieve_attachments: true`** adds the attachments the caller may read to each record, as `attachments: {<resource_type>: [records]}`. An attachment whose `resource_type` DMART does not know is left out, with a warning in the log that names it; `dmart check` lists it as `unknown_resource_type`.
 - **`retrieve_lock_status: true`** adds `attributes.locked: {"owner_shortname": …}` to each record someone holds a lock on.
 - **`include_fields`, `exclude_fields` and `highlight_fields`** are accepted and ignored.
 - **`type: history`** returns rows only to a caller with `view` or `query` on the `history` resource type at the query's subpath, through a grant there or on a folder above it. Without one the answer is empty, with no error. The `events` feed still lists a change without that grant, but leaves out its old and new values, and only a global admin sees an event's request headers. See [Query & Search](/query-search#history--events-queries).
@@ -196,7 +196,7 @@ On queries, `total` is `-1` when the count was skipped (`retrieve_total: false`;
 }
 ```
 
-As a rule the HTTP status follows `error.code`: `401` for authentication and permission refusals, `404` for a record that is not there, `409` for a name or unique value already taken or a record that changed under the request, `403` for a refused password change, `423` for an entry someone else has locked, `503` while the password-hashing budget is full, too many SQL queries over datasets are running, or `jq` is busy or missing, and `400` for anything else. The tables below give each code's status. `/user/login` and the social sign-in routes answer every refusal with HTTP `401`, whatever its code. `POST /managed/query` and `POST /public/query` answer some failures, such as a missing `space_name` or a malformed `join`, with HTTP `200` and the `failed` envelope, so a client reads `status` there. A failed `jq_filter` on them answers `400`, or `503` when jq is busy or missing.
+As a rule the HTTP status follows `error.code`: `401` for authentication and permission refusals, `404` for a record that is not there, `409` for a name or unique value already taken or a record that changed under the request, `403` for a refused password change, `423` for an entry someone else has locked, `503` while the password-hashing budget is full, too many SQL queries over datasets are running, or `jq` is busy or missing, and `400` for anything else. The tables below give each code's status. `/user/login` and the social sign-in routes answer every refusal with HTTP `401`, whatever its code. `POST /managed/query`, `POST /public/query` and a saved query run through `execute` follow the same rule, with the same `failed` body. A failed `jq_filter` on them answers `400`, or `503` when jq is busy or missing.
 
 **A refused write answers as a missing record would, to a caller that cannot read the record.** Update, patch, assign, update_acl, move, delete, lock and unlock are judged first on the address, as if nothing were stored there. A caller the address refuses gets `NOT_ALLOWED`, whether or not the record exists. A caller the address admits, but refused for what is stored (the record's ACL denies it the action, an entry is stored as another type than the request names, or a [row filter](/access-control#row-filters) of its grants leaves the record out), gets what a missing record at that address gets (`OBJECT_NOT_FOUND`, `SHORTNAME_DOES_NOT_EXIST`, or a success that removes nothing) when it cannot read the record, and `NOT_ALLOWED` when it can; nothing is written either way. A user, role, group or permission is judged in its folder of the management space (`management:/users`, `/roles`, `/groups`, `/permissions`), its create included, and a space at its own root, whatever coordinates the request names. A refusal by a condition (`own`, `own_group`, `is_active`) or a field limit stays `NOT_ALLOWED`, as it is for a missing record. Reads by name work the same way: a record the caller may not read answers `404`.
 
@@ -261,7 +261,7 @@ Sign-in and tokens:
 
 GET `/user/check-existing`
 
-Checks if a user with specific fields already exists. Open without a session, unless `ALLOW_ANONYMOUS_CHECK_EXISTING=false` asks for one (`NOT_AUTHENTICATED`), and rate-limited per address. Answers `attributes.unique`, and when something is taken, `attributes.field` names the first one found. A `shortname` that the username rule refuses (see `/user/create`) answers `unique: false` with `field: "shortname"` and a `message`, the rule's `username_hint` when one is set, so a sign-up form can say so before a code is sent.
+Checks if a user with specific fields already exists. Open without a session, unless `ALLOW_ANONYMOUS_CHECK_EXISTING=false` asks for one (`NOT_AUTHENTICATED`), and rate-limited per address. Answers `attributes.unique`, and when something is taken, `attributes.field` names the first one found. A `shortname` that the username rule refuses (see `/user/create`) answers `unique: false` with `field: "shortname"` and a `message`, the rule's `username_hint` when one is set, so a sign-up form can say so before a code is sent. So does a name of the reserved `__name__` form, which `/user/create` refuses.
 
 **Query Params:** `shortname`, `msisdn`, `email` (all optional)
 
@@ -269,7 +269,7 @@ POST `/user/create`
 
 Registers a new user and signs them in: the answer carries an `access_token` and sets the `auth_token` cookie. Self-registration is off unless `IS_REGISTRABLE=true`, and takes only the channels in `REGISTRATION_ENABLED_CHANNELS`. The server ignores roles, groups and tags in the body (`USER_CREATE_DEFAULT_ROLE` / `USER_CREATE_DEFAULT_GROUP` apply instead, and only an admin tags an account); the sign-up still succeeds. The account's payload gets `USER_PAYLOAD_SCHEMA` when it is set, and a payload that names any other schema is refused with `PROTECTED_FIELD` (see [User Profile Protection](/access-control#6-user-profile-protection)). Each address is proved by a code (`IS_OTP_FOR_CREATE_REQUIRED`, which the server does not start without while registration is open): first request one with `/user/otp-request` and `purpose: "register"`, and send it as `email_otp` (or `msisdn_otp`); a wrong code answers `SESSION` (50), and the issued one sent after it expired `OTP_EXPIRED` (308). A password must meet the password rule (see [Access Control](/access-control)).
 
-- **Username.** A top-level `shortname` is the username the registrant chooses. Without one, or with `"auto"`, the server makes an 8-character one. A chosen name must be free and meet the shortname rule (letters, digits and `_`, up to 64 characters) and, when the regex file (`REGEX_CONFIG_PATH`) sets one, its `username` rule, which can only narrow it. A name the rule refuses answers `SESSION`, with the file's `username_hint` as the message when it sets one, and a taken one `SHORTNAME_ALREADY_EXIST` (HTTP `409`, "This username is taken"), both before the code is spent. An admin's create through `/managed/request` is held to the same rule (`INVALID_DATA`); a name the server makes is not.
+- **Username.** A top-level `shortname` is the username the registrant chooses. Without one, or with `"auto"`, the server makes an 8-character one. A chosen name must be free and meet the shortname rule (letters, digits and `_`, up to 64 characters) and, when the regex file (`REGEX_CONFIG_PATH`) sets one, its `username` rule, which can only narrow it. A name the rule refuses answers `SESSION`, with the file's `username_hint` as the message when it sets one, a name of the reserved `__name__` form `SESSION` too, and a taken one `SHORTNAME_ALREADY_EXIST` (HTTP `409`, "This username is taken"), both before the code is spent. An admin's create through `/managed/request` is held to the same rule (`INVALID_DATA`); a name the server makes is not.
 - **Email domain.** With `REGISTRATION_EMAIL_DOMAINS` set, the email must be at one of those domains, subdomains not included; any other answers `SESSION` with the list (see [Email Domains and Contact-Only Emails](#email-domains-and-contact-only-emails)).
 
 ```json
@@ -569,6 +569,10 @@ Natural-language (vector) search — embeds the query and returns the top-N most
 
 **`"mode": "hybrid"`** also finds misspellings, parts of words and exact codes such as `8GB`, which a vector alone can miss. Besides the vector match, it runs the [plain-text search](/query-search#plain-text-search) of `/managed/query` as the caller, once for each typed word of three or more characters, or two with a digit, up to six words. Each side reads twice the `limit`, at least 20 and at most 100, and the rankings are merged by reciprocal rank fusion, so an entry found by both, or for more of the words, ranks higher. Each hit lists in `found_by` which side found it (`semantic`, `words`); one only the words found has no `similarity`. `matched` then counts the entries either side found. Hybrid needs `space_name` (`MISSING_DATA` without it). The default mode is `"vector"`, and any other value is refused with `INVALID_DATA`.
 
+**`search`** keeps only the entries that meet `@field:value` selectors, written as in a listing's [`search`](/query-search): `"@payload.body.brand:Apple @payload.body.price:[100 500]"`. It holds both sides of a hybrid search. It takes no plain words, which go in `query`: a plain word, or a selector a listing would refuse, is refused with `INVALID_DATA` before the query is embedded. `@email` and `@msisdn` are allowed to the callers a listing allows them to.
+
+**`facets`** names up to 10 fields to count, each a column a listing returns (`tags`, `resource_type`, `owner_shortname`) or a path into a JSON column (`@payload.body.brand`, `displayname.en`); the `@` is optional. `attributes.facets` then maps each field, without its `@`, to `[{"value": …, "count": n}]`: how many of the entries `matched` counts have that value, most frequent first, at most 50 values. Those are the nearest candidates the search read that the caller may read, or in hybrid mode every entry either side found, so the counts describe the neighbourhood of the query, not the whole space. An array counts each of its values once per entry; an object, a null, an empty string or a missing field counts nothing; a value keeps its JSON type. A field with nothing to count has an empty list, which the answer leaves out like any empty value. Any other field, or more than 10, is refused with `INVALID_DATA`. To narrow by a value, send it back in `search`.
+
 An entry is embedded by its shortname, its English and Arabic displayname, its tags, its English and Arabic description, and its JSON body, in that order. HTML in a displayname or description is reduced to its text. The embedding model reads only the start of that text, about 512 tokens, so the short fields come first.
 
 ```
@@ -579,7 +583,9 @@ An entry is embedded by its shortname, its English and Arabic displayname, its t
   "subpath": "/articles",       // optional prefix
   "resource_types": ["content"],// optional
   "limit": 10,                   // optional (default 10, max 100)
-  "mode": "vector"               // optional: "vector" (default) or "hybrid"
+  "mode": "vector",              // optional: "vector" (default) or "hybrid"
+  "search": "@payload.body.lang:en",  // optional: @field:value selectors
+  "facets": ["@payload.body.topic", "tags"]  // optional: fields to count
 }
 
 // success -> each record's attributes carry space_name, similarity (0..1), uri, displayname
@@ -595,7 +601,10 @@ An entry is embedded by its shortname, its English and Arabic displayname, its t
                       "displayname": { "en": "Refund policy" } }
     }
   ],
-  "attributes": { "returned": 1, "matched": 3 }
+  "attributes": { "returned": 1, "matched": 3,
+                  "facets": { "payload.body.topic": [ { "value": "billing", "count": 2 },
+                                                      { "value": "orders", "count": 1 } ],
+                              "tags": [ { "value": "faq", "count": 3 } ] } }
 }
 
 // not configured
@@ -902,7 +911,7 @@ With `OIDC_ISSUER` set, DMART is an OpenID Connect provider, and the OAuth 2 ser
 | `phone` | `phone_number`, `phone_number_verified` |
 | `groups` | `groups`: the user's DMART groups |
 
-The claims are in the ID token as well as at `/oidc/userinfo`, which releases only those of the token's scopes. It answers only while the account is active and not deleted, still holds one of the client's `services`, and has no `force_password_change`, and never for a bot; otherwise it answers `invalid_token` (HTTP `401`). `/oidc/token` is rate-limited per client address, as the sign-in routes are (`AUTH_RATE_LIMIT_PER_MINUTE`, 10 a minute by default), and `/oidc/introspect` on its own (`INTROSPECT_RATE_LIMIT_PER_MINUTE`, 600 a minute).
+The claims are in the ID token as well as at `/oidc/userinfo`, which releases only those of the token's scopes. It answers only while the account is active, not deleted and not locked by failed sign-ins, still holds one of the client's `services`, and has no `force_password_change`, and never for a bot; otherwise it answers `invalid_token` (HTTP `401`). `/oidc/token` is rate-limited per client address, as the sign-in routes are (`AUTH_RATE_LIMIT_PER_MINUTE`, 10 a minute by default), and `/oidc/introspect` on its own (`INTROSPECT_RATE_LIMIT_PER_MINUTE`, 600 a minute).
 
 - **Single sign-on.** A browser with a live DMART session (the `auth_token` cookie) is not asked again, and a sign-in through the form opens that session. `prompt=login` and `max_age` force a fresh sign-in; `prompt=none` without a session answers `login_required`.
 - **The form** takes a shortname, contact email or hosted mailbox with the password. Under it, "Forgot password?" links to the catalog's reset page (`CAT_URL/reset-password`), and "Create account" to its sign-up page (`CAT_URL/register`), shown only while sign-up is open (`IS_REGISTRABLE` with a channel in `REGISTRATION_ENABLED_CHANNELS`). After either, the person goes back to the application and signs in.
@@ -1196,7 +1205,7 @@ The MCP server exposes these tools to agents. Every tool runs under the caller's
 | `dmart_delete` | Delete an entry. A client that supports **elicitation**, with its stream open, is always asked to confirm, whatever `confirm` says. Any other client must pass `confirm: true`, or is refused. Folders take an optional `force` flag to cascade-delete non-empty contents. |
 | `dmart_history` | Retrieve the change history of an entry. It needs `view` or `query` on `history` at the entry's folder, as a `history` query does; without it the tool returns no changes. |
 | `dmart_download` | Download the raw payload / attachment of an entry. An attachment the caller may not read answers the tool error `attachment not found`, as a missing one does. |
-| `dmart_semantic_search` | Natural-language vector search (requires pgvector + an embedding provider, same as `/managed/semantic-search`). Takes the same `mode`: `"hybrid"`, with `space_name`, adds the word search. |
+| `dmart_semantic_search` | Natural-language vector search (requires pgvector + an embedding provider, same as `/managed/semantic-search`). Takes the same `mode`: `"hybrid"`, with `space_name`, adds the word search; and the same `search` and `facets`. |
 | `dmart_sql` | One read-only SQL `SELECT` over SQLite datasets, taking `space_name`, `assets` (datasets or folders), `sql`, `params` and `limit` as [`/managed/data-asset/query`](#sql-over-sqlite-datasets) does, and answering its columns and rows as JSON. Needs `DATA_ASSET_SQL`; without it the tool answers an error. |
 | `dmart_dataset_schema` | A dataset's tables and views, their columns and types, and each table's row count, from `space_name`, `subpath` and `shortname`. Needs `DATA_ASSET_SQL`. |
 

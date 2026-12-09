@@ -86,7 +86,7 @@ Each word is matched:
 
 - **typed joined or apart**: `airfrayer` finds "Air Fryer".
 
-Every typed word must match. Results come back best match first — whole words, then parts of words, then corrections, most recently updated first within each — unless the query sets `sort_by`.
+Every typed word must match. Results come back best match first — an entry whose display name is the typed words, then one whose name starts with them, then whole words, then parts of words, then corrections, most recently updated first within each — unless the query sets `sort_by`. Names are compared the way words are: case, accents and Arabic letter variants do not count.
 
 A word with a digit (`x200`), a single letter, or a fragment of more than 200 of the space's words is matched as a plain substring of the entry's values, without corrections. An entry's indexed text stops at 100,000 characters, so a word past that point in a very large body is not found.
 
@@ -1028,7 +1028,7 @@ An event carries what its record held, so a caller other than a global admin see
 
 If the space has no event log, the events feed is simply empty — there is no database fallback (parity with upstream).
 
-Looking for natural-language / vector search instead of the `search` DSL? That is a separate endpoint — `POST /managed/semantic-search` (pgvector cosine similarity), documented in the [API reference](/api-docs). It does not use the `search` string or any of the query types above, though its `"mode": "hybrid"` also runs the [plain-text search](#plain-text-search) on each typed word and merges the two rankings. It returns only entries the caller could list, reading candidates nearest first and past those the caller cannot see, within bounds: at most three reads (three times the page, at least 100, then four times the last read), 2,000 candidates in all. A caller whose grants hide most of the nearest entries can get a short page, and its `matched` is a lower bound.
+Looking for natural-language / vector search instead of the `search` DSL? That is a separate endpoint — `POST /managed/semantic-search` (pgvector cosine similarity), documented in the [API reference](/api-docs). It is none of the query types above, but it takes a `search` of `@field:value` selectors to narrow its matches and `facets` to count their values, and its `"mode": "hybrid"` also runs the [plain-text search](#plain-text-search) on each typed word and merges the two rankings. It returns only entries the caller could list, reading candidates nearest first and past those the caller cannot see, within bounds: at most three reads (three times the page, at least 100, then four times the last read), 2,000 candidates in all. A caller whose grants hide most of the nearest entries can get a short page, and its `matched` is a lower bound.
 
 ## Quick reference
 

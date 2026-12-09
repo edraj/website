@@ -184,7 +184,7 @@ printf '%s\n' "$BOT_PASSWORD" | sudo dmart passwd sync_bot
 
 ### 9. check
 
-Runs the health checks on one space, or on every space when none is named (alias: `health-check`), and prints the number of findings of each check as JSON. They are the checks `GET /managed/health` runs: `orphan_attachments`, `dangling_owner`, `stale_locks`, `missing_payload_body`, `missing_schema_reference`, `misplaced_schema`, `folder_content_violations`, `folder_body_schema_violations`, `payload_schema_violations`, `invalid_content_type`, `content_type_body_mismatch`, `media_bytes_mismatch` and `missing_folder`. `hard` and `all` add up to 10 sample paths for each finding.
+Runs the health checks on one space, or on every space when none is named (alias: `health-check`), and prints the number of findings of each check as JSON. They are the checks `GET /managed/health` runs: `orphan_attachments`, `dangling_owner`, `stale_locks`, `missing_payload_body`, `missing_schema_reference`, `misplaced_schema`, `unknown_resource_type`, `folder_content_violations`, `folder_body_schema_violations`, `payload_schema_violations`, `invalid_content_type`, `content_type_body_mismatch`, `media_bytes_mismatch` and `missing_folder`. `hard` and `all` add up to 10 sample paths for each finding.
 
 On the `management` space it also checks the access rows, as `dmart access report` does: `public_broad_grant`, `role_missing_permission`, `permission_missing_space`, `grant_at_space_root`, `empty_subpaths_grant`, `everyone_grant_in_management`, `management_admin_only` and `broad_user_read` (see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)). With `hard`, each role `management_admin_only` names also says how many accounts not of type `admin` hold it, by account type: counts, no names.
 
@@ -267,7 +267,7 @@ Moves an LDAP directory (`slapcat` output) into DMART's users. A dry run by defa
 
 - **SSH keys:** a person's `sshPublicKey` and `gitSshPublicKey` values become [keys](/api-docs#ssh-keys) for git alone; their owner turns servers on from their profile. A value that is not a key DMART accepts, a key an earlier entry has, and any past 20 are left out, with a note; a key left out past an account's 20 stays free for a later entry that has it. An account whose keys include one another account holds gets none of them, and with `--update` a deleted account gets none either. The run reports each and exits with code 2.
 
-- **Left out, with exit code 2:** `dmart`, reserved names, names in `DIRECTORY_FEED_READERS`, and a service not listed in `LDAP_SERVICE_ACCOUNTS` or `LDAP_SSH_READERS`, unless `--allow-service-bots`.
+- **Left out, with exit code 2:** `dmart` and names in `DIRECTORY_FEED_READERS`, when the run would create the account or `--update` names it; and when it would create one, a name of the reserved `__name__` form, other reserved names, and a service not listed in `LDAP_SERVICE_ACCOUNTS` or `LDAP_SSH_READERS`, unless `--allow-service-bots`. An account that exists is left alone without `--update`, whatever its name, so a run can be repeated.
 
 - **Contact email** is stored unverified unless `--trust-contact-emails`. An invalid mail, alias or mobile number is dropped with a note.
 

@@ -283,8 +283,8 @@ Management's users, roles, permissions and groups are for accounts of type `admi
 |---|---|---|
 | `ADMIN_IP_ALLOWLIST` | IPs and CIDR ranges admin accounts may sign in and work from, checked at sign-in and on every request. Empty = no address limit. Behind a proxy it needs `TRUSTED_PROXIES`. An entry that does not parse stops startup. | `""` |
 | `ADMIN_USER_TYPE` | Type the built-in `dmart` account is held to at every start: `web` or `admin`. As `admin` it signs in with its password and a code, so it needs an email or phone the server can send to; becoming one ends its sessions. Setting `web` again and restarting is the way back in when codes stop arriving. As `web` it is held to `WEB_DEVICE_OTP`, so it needs a verified email or phone before that is turned on. | `"web"` |
-| `MANAGEMENT_EXEMPT_ACCOUNTS` | Comma-separated accounts, such as a bot, whose grants on management's users, roles, permissions and groups count although they are not of type `admin`. Naming `anonymous` stops startup. | `""` |
-| `MANAGEMENT_EXEMPT_ROLES` | Comma-separated roles whose grants on management's users, roles, permissions and groups count for every account that holds them. Naming `world`, `logged_in` or the `USER_CREATE_DEFAULT_ROLE` role stops startup: what every caller holds never reaches the management space. | `""` |
+| `MANAGEMENT_EXEMPT_ACCOUNTS` | Comma-separated accounts, such as a bot, whose grants in the management space count although they are not of type `admin`. Naming `anonymous` stops startup. | `""` |
+| `MANAGEMENT_EXEMPT_ROLES` | Comma-separated roles whose grants in the management space count for every account that holds them. Naming `world`, `logged_in` or the `USER_CREATE_DEFAULT_ROLE` role stops startup: what every caller holds never reaches the management space. | `""` |
 
 ### Security Keys and Authenticator Apps
 
