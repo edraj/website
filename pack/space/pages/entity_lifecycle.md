@@ -381,7 +381,7 @@ The full list of 30 is in the [Data Model](/data-model) catalog.
 
 ## Management Space
 
-The `management` space is reserved for system-critical entities. Its users, roles, permissions and groups are open only to accounts of type `admin`, the built-in `dmart` and the exemptions an instance names, apart from an account's grants on its own user record; see [The Management Space](/access-control#the-management-space). Security primitives are stored in specific subpaths; an export of the management space writes users, groups, roles and permissions at these paths:
+The `management` space is reserved for system-critical entities. It is open only to accounts of type `admin`, the built-in `dmart` and the exemptions an instance names, and every other account reads only the core schemas there; see [The Management Space](/access-control#the-management-space). Security primitives are stored in specific subpaths; an export of the management space writes users, groups, roles and permissions at these paths:
 
 | Entity | Path |
 |---|---|

@@ -127,9 +127,11 @@ await client.LoginWithClientCredentialsAsync(
 - **Options.** `resource` asks for a [token for one service](/api-docs#tokens-for-one-service), which DMART's own API refuses, and `tokenUrl` defaults to `/oidc/token` under the base URL.
 - **A refusal** throws `DmartException` with the endpoint's OAuth error, such as `invalid_client: …`.
 
-Second factors
+Second factors (Dmart.Client 1.8.8)
 
-`Dmart.Client` has no calls for security keys or authenticator apps. An account with either answers `LoginAsync` with a `DmartException` whose `Error.Code` is `OTP_NEEDED` (115), with the step it asks for in `Error.Info[0]`. `LoginByAsync` can send an authenticator app's `totp`, or a `recovery_code`, beside the account's name and password, but not a key's answer.
+An account with a security key or an authenticator app answers `LoginAsync` with a `DmartException` whose `Error.Code` is `OTP_NEEDED` (115); `Error.Info[0]` says which factors it may use (`factors`) and carries a key's challenge (`webauthn`). `LoginWithSecondFactorAsync` sends the password again with one of them: `totp`, `recoveryCode`, or a key's answer. `KeyOnlyChallengeAsync` and `LoginWithKeyAloneAsync` sign in with a key alone, for an account that turned that on.
+
+For the signed-in account, `GetSecondFactorsAsync` lists its keys, recovery codes left, key-only sign-in and app; `PasskeyRegisterChallengeAsync` (with an optional `kind`, `security-key` or `passkey`) and `PasskeyRegisterAsync` add a key; `PasskeyRenameAsync` and `PasskeyRemoveAsync` rename and remove one; `NewRecoveryCodesAsync` replaces the recovery codes; `SetKeyOnlyAsync` turns key-only sign-in on or off; and `TotpBeginAsync`, `TotpConfirmAsync` and `TotpRemoveAsync` set up and remove an app. A change takes a `PasskeyProofRequest`: the password, plus the answer to `PasskeyProofChallengeAsync` once the account has a key, or the app's code with an app and no key. A key's answer (`PasskeyAnswer`) comes from the platform's authenticator; the client only carries the challenge to it and the answer back.
 
 Adding to a jsonl or csv attachment (Dmart.Client 1.8.3)
 
@@ -224,7 +226,7 @@ var entry = await adapter.LoadAsync("products", "/catalog", "widget_42",
 - **Missing and forbidden alike.** A caller without the right gets the same answer whether or not the record exists: `UpdateAsync`, `DeleteAsync`, `MoveAsync`, `TryLockAsync` and `AppendHistoryAsync` throw the refusal, and `CreateAsync` checks `create` before the name conflict. A caller with the right still hears that the record is missing.
 - **Moves** take `update` at the source and `create` at the destination, and regenerate the row's `query_policies` so it lists in its new folder.
 - **Deletes and moves carry what hangs off the record,** in one transaction and in the system context too: a delete takes the record's attachments, history and lock, a move carries them, and a folder's delete or move takes everything beneath it.
-- **Tickets.** A ticket created on, or put on, a workflow starts at the workflow's initial state.
+- **Tickets.** A ticket created on, or put on, a workflow starts at the workflow's initial state for the creator's roles, chosen as on the server (see [Tickets](/tickets)); with none the creator may take, it is refused with `NOT_ALLOWED`.
 - **Relationships.** Every target a create names, or an update adds, must be a record the caller may read: an entry, or a user, role, group, permission or space, looked up in its own table and judged at its place in management (a space at its own root). A global admin reads every target that exists.
 - **Locks and history.** The anonymous actor takes no lock and releases none, nor does a deactivated or deleted account, and `AppendHistoryAsync` takes `update` on the record.
 
