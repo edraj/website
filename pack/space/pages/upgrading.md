@@ -24,7 +24,7 @@ sudo apk upgrade dmart && sudo rc-service dmart restart
 
 ## Before restarting on 1.9.2
 
-This release runs on .NET 11 (runtime 11.0.1). The binary is self-contained as before, so a host installs nothing new, and it is about 15% larger. Building from source needs the .NET 11 SDK. The NuGet libraries keep their targets (.NET Standard 2.1, .NET 8 and .NET 10), so an app that uses them needs no .NET 11.
+This release runs on .NET 11 (runtime 11.0.1). The binary is self-contained as before, so a host installs nothing new, and it is about 2 MB larger: about 82 MB, and 90 MB for the fully static build. Building from source needs the .NET 11 SDK. The NuGet libraries keep their targets (.NET Standard 2.1, .NET 8 and .NET 10), so an app that uses them needs no .NET 11.
 
 From 1.9.0 or 1.9.1, these change what a deployment does:
 
