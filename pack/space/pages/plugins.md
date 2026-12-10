@@ -216,7 +216,7 @@ The `version` in the `info` answer shows on `GET /info/plugins`, and defaults to
 |---|---|---|
 | `load_entry` | `space`, `subpath`, `shortname`, optional `resource_type` | The entry, or `{"entry":null}` |
 | `load_user` | `shortname` | The user, or `{"user":null}` |
-| `save_entry` | `entry`, the whole entry | `{"code":0}` |
+| `save_entry` | `entry`, the whole entry | `{"code":0}`; a non-zero code when refused |
 | `update_user` | `user`, the whole user | `{"code":0}`; a non-zero code when refused |
 | `query` | The query itself, with an optional `as_actor` | A query response |
 | `delete` | A `/managed/request` delete body without `request_type`: `space_name`, `records` (`resource_type`, `subpath` and `shortname` each), optional `force` and `dry_run`, and an optional `as_actor` | The delete's response |
@@ -234,6 +234,8 @@ After a push, pass the tokens FCM rejected (`UNREGISTERED`, `INVALID_ARGUMENT`) 
 - **A plugin makes only the callbacks its `capabilities` list names.** Any of the nine it does not name answers `ok: false` ("plugin lacks required capability: <op>"), and DMART logs a warning naming the plugin and the callback each time. A plugin whose `config.json` has no `capabilities` list is refused all nine, and DMART logs `SUBPROCESS_PLUGIN_NO_CAPABILITIES` at start, naming its folder; `[]` refuses them as well, without that line. `query`, `delete`, `log`, `get_token` (with a `bot`) and `sign_in_user` (with `allow_sign_in`) need no list.
 
 - **`update_user` creates or changes only ordinary accounts.** A new account may carry an email and a phone number, unverified, but no roles, groups, password, services, mailbox, SSH keys or social links. It never touches an admin or bot account or one holding a global admin's grant. On an ordinary account it may switch the account on or off and mark its email or phone verified, but not change its type, roles, groups, contacts, password, keys, device, mailbox, aliases, services or ACL, and it refuses an account changed since it was read.
+
+- **`save_entry` and `update_user` refuse a `displayname` or `description` key that is not a language code** (code 2), as the API does, unless the stored record already holds it, so a plugin can save back what it loaded.
 
 - **Reads and writes skip DMART's checks.** `load_entry`, `load_user`, `save_entry` and `update_user` go straight to the database: no permission check, schema validation, folder content policy or hooks. `save_entry` and `update_user` write a history row only when they change an existing record, attributed to the user whose action started the exchange, with `x-source: plugin` and `x-plugin: <name>` in its stored headers; a create writes none. `save_entry` writes the entry and its history row in one transaction, gives a JSON body its checksum, and raises the entry's revision as any change does, so an update, move or delete that read the entry before the save answers `CONFLICT`. It carries no revision of its own: the last save wins, and a save can recreate an entry deleted since the plugin read it. A write that must pass those checks goes through the REST API, as the plugin's own account (see `get_token` below).
 

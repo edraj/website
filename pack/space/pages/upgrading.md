@@ -22,21 +22,47 @@ sudo apk upgrade dmart && sudo rc-service dmart restart
 - **At its first start,** the new version runs schema initialization, the search-text fill and any one-time `query_policies` rewrite the release brings, and builds any index it adds, which on a large `entries` table takes a while. On PostgreSQL several nodes take turns at these; see [Running several nodes](/technical#running-several-nodes), which also covers rolling back.
 - **The repositories** carry the five most recent releases.
 
-## Before restarting on 1.9.1
+## Before restarting on 1.9.2
 
-This release carries the .NET runtime 10.0.16, which fixes four denial-of-service vulnerabilities in the runtime 10.0.15 that 1.9.0 and 1.8.9 carry: CVE-2026-133298 and CVE-2026-136568 (ASP.NET Core), CVE-2026-128145 and CVE-2026-133285 (.NET). From 1.9.0 nothing else changes, and rolling back to it needs nothing.
+This release runs on .NET 11 (runtime 11.0.1). The binary is self-contained as before, so a host installs nothing new, and it is about 15% larger. Building from source needs the .NET 11 SDK. The NuGet libraries keep their targets (.NET Standard 2.1, .NET 8 and .NET 10), so an app that uses them needs no .NET 11.
 
-From 1.8.x, 1.9.0's changes apply: it signs and takes session tokens as RS256 only, holds every subprocess plugin to its `capabilities` list, keeps displaynames and descriptions in 28 languages, and lets a write name the revision it read. These change what an existing deployment does:
+From 1.9.0 or 1.9.1, these change what a deployment does:
+
+- **A `displayname` or `description` key that is not a language code is refused wherever a write adds it,** such as `en-US`, `en_GB`, or `kd` for Kurdish, which DMART spells `ku`. MCP's `dmart_update`, `resource_with_payload` (managed and public), the public `attach` and a plugin's sign-in that creates an account answer `INVALID_DATA`, naming the key, where they dropped it. A plugin's `save_entry` and `update_user` answer code 2, where they stored it as sent. A record that already holds such a key stays writable: an update may leave the key, send it back or remove it with `null`, and a plugin may save back what it loaded. The query below finds such records.
+- **Import keeps such keys as they are,** and its answer counts the records that hold one in `unknown_language_records`, which `dmart import` prints.
+- **Every update merges `displayname` and `description` language by language,** as an entry's did: an attachment's, a re-create of one and an upload over one included, and a user's, role's, group's, permission's and space's, `/user/profile` included. A client that sent one language to replace the whole translation now keeps the others. It removes a language by sending it as `null` or `""`, or replaces the whole translation by sending a plain string, which is stored as the English text.
+- **A user's `language` or a space's `languages` naming a language DMART does not know is refused** (`INVALID_DATA`), such as `klingon` or `en-US`, where it was read as `english`. An empty one is still `english`.
+- **`Dmart.Client` writes an entry it read only over the revision it read.** `UpdateAsync`, and `SaveAsync` when it updates, send the entry's revision, so updating an entry that another writer changed since it was read throws a `DmartException` holding `CONFLICT` (409), where it overwrote that change (see [Drivers](/drivers)).
+- **Rolling back to 1.9.1** needs nothing.
+
+On PostgreSQL, this query counts the records whose `displayname` or `description` holds a key that is not a language code, by table and key. It only reads:
+
+```sql
+WITH codes(c) AS (VALUES ('ar'),('en'),('ku'),('fr'),('tr'),('de'),('es'),('it'),('pt'),('nl'),('ru'),('uk'),('pl'),('el'),('sv'),('zh'),('ja'),('ko'),('hi'),('ur'),('bn'),('id'),('ms'),('fa'),('he'),('hy'),('az'),('syr')),
+t AS (SELECT 'entries' AS tbl, displayname AS d, description AS s FROM entries
+  UNION ALL SELECT 'attachments', displayname, description FROM attachments
+  UNION ALL SELECT 'users', displayname, description FROM users
+  UNION ALL SELECT 'roles', displayname, description FROM roles
+  UNION ALL SELECT 'permissions', displayname, description FROM permissions
+  UNION ALL SELECT 'groups', displayname, description FROM "groups"
+  UNION ALL SELECT 'spaces', displayname, description FROM spaces)
+SELECT tbl, k AS key, count(*) AS records
+FROM t, LATERAL jsonb_object_keys(CASE WHEN jsonb_typeof(d) = 'object' THEN d ELSE '{}'::jsonb END
+                               || CASE WHEN jsonb_typeof(s) = 'object' THEN s ELSE '{}'::jsonb END) AS k
+WHERE k NOT IN (SELECT c FROM codes) GROUP BY tbl, k ORDER BY tbl, k;
+```
+
+From 1.8.x, 1.9.0's changes apply as well: it signs and takes session tokens as RS256 only, holds every subprocess plugin to its `capabilities` list, keeps displaynames and descriptions in 28 languages, and lets a write name the revision it read. These change what an existing deployment does:
 
 - **Delete `JWT_SECRET`, `JWT_ACCEPT_HS256` and `JWT_SIGNING_ALG` first.** Each stops every `dmart` command, the server's start included, with the advice to delete it: `JWT_SECRET` and `JWT_ACCEPT_HS256` whatever their value, and `JWT_SIGNING_ALG` unless it is `RS256`, which is only warned about. A `config.env` written before 1.8.2 still holds `JWT_SECRET`, used or not. Look in `config.env`, in the container's volume, and in the service's drop-ins, where `Dmart__JwtSecret`, `Dmart__JwtAcceptHs256` and `Dmart__JwtSigningAlg` stop it too. 1.8.2 and later run without these lines, so delete them before upgrading.
 - **No HS256 token counts,** with or without its session row. A session begun before 1.8.2 or under `JWT_SIGNING_ALG=HS256` ends, and its holder signs in again, as does a bot or a service holding such a token. A one-time code issued under `JWT_SIGNING_ALG=HS256` no longer matches.
 - **A service that holds a copy of `JWT_SECRET` moves off it while DMART still runs 1.8.x,** since 1.9.0 neither signs with the secret nor takes a token signed with it. See [Services that hold the secret](#services-that-hold-the-secret) below.
 - **A subprocess plugin makes only the callbacks its `capabilities` list names, and one without the list makes none of them:** `load_entry`, `load_user`, `save_entry`, `update_user`, `send_email`, `ws_broadcast`, `get_media_attachment`, `get_session_firebase_tokens` and `invalidate_firebase_tokens` answer it `ok: false`. On 1.8.x, `SUBPROCESS_PLUGIN_NO_CAPABILITIES` at start names each plugin without a list, and a warning at each callback's first use names the callback. Add the list before upgrading: 1.8.x already holds a plugin to one. A plugin that makes only `query`, `delete`, `log`, `get_token` or `sign_in_user` needs none (see [Plugins](/plugins)).
-- **A `displayname` or `description` key that is not a language code is refused** by `/managed/request`, `/user/create` and `/user/profile` (`INVALID_DATA`, naming the key), where 1.8.x dropped every key but `en`, `ar` and `ku`. A client sending `cn` or `en-US` sends `zh` or `en`. The other 25 languages' keys are kept (see [Enums](/api-docs#enums--possible-values)).
+- **A `displayname` or `description` keeps all 28 languages,** where 1.8.x dropped every key but `en`, `ar` and `ku` (see [Enums](/api-docs#enums--possible-values)). Any other key is refused, as above: a client sending `cn` or `en-US` sends `zh` or `en`.
 - **The database takes the new languages at the first start.** On PostgreSQL the `language` type gains their values. On SQLite the `users` table is rebuilt once, which takes a while on a large table.
 - **Entries and attachments show their `revision`,** in entry reads, query records and history rows, and a write may name it as `attributes.revision` (see [Writing over what was read](/entity-lifecycle#writing-over-what-was-read-revision)). Attachments and history rows gain a `revision` column, without a table rewrite: every attachment starts at 0, and history rows written before the upgrade have none. Of two updates of one attachment at once, the second answers `CONFLICT`.
 - **`last_checksum_history` is gone** from records, history rows and exports; a database 1.8.x made keeps the column, unused.
-- **Rolling back to 1.8.x** works on a database 1.8.x made, with the same `config.env`, which from 1.8.2 on needs none of the three lines. Before it, take out what 1.8.x cannot read: a user whose `language` is one of the new languages fails to load there, and a space whose `languages` names one fails to read. 1.8.x drops translation keys other than `en`, `ar` and `ku` when it next writes a record. A database 1.9.0 or 1.9.1 made cannot go back, since it has no `last_checksum_history` column for 1.8.x to read, and a 1.8.x Dmart.SqlAdapter fails on it too.
+- **Rolling back to 1.8.x** works on a database 1.8.x made, with the same `config.env`, which from 1.8.2 on needs none of the three lines. Before it, take out what 1.8.x cannot read: a user whose `language` is one of the new languages fails to load there, and a space whose `languages` names one fails to read. 1.8.x drops translation keys other than `en`, `ar` and `ku` when it next writes a record. A database 1.9.0 or a later release made cannot go back, since it has no `last_checksum_history` column for 1.8.x to read, and a 1.8.x Dmart.SqlAdapter fails on it too.
 
 ### Services that hold the secret
 

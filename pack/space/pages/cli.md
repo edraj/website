@@ -91,7 +91,7 @@ Loads a zip or folder export into the database. By default, existing rows are sk
 
 `--fast-parallelism` needs `--fast`. `--resume`, the work-lists, `--spaces`, `--space`/`--subpath` and `--drop-indexes` need a folder source.
 
-Entries of a space the instance does not have are refused, so create the space before loading one folder's archive. When rows of a zip or folder fail, the command exits with status 2 and writes the first 1,000 of their details to a `<source>.import-failures-<time>.jsonl` file beside the source; a Parquet load that loses rows, or fails its check, exits with status 1.
+Entries of a space the instance does not have are refused, so create the space before loading one folder's archive. A record whose `displayname` or `description` holds a key that is not a language code is imported as it is, and the command prints how many there were. When rows of a zip or folder fail, the command exits with status 2 and writes the first 1,000 of their details to a `<source>.import-failures-<time>.jsonl` file beside the source; a Parquet load that loses rows, or fails its check, exits with status 1.
 
 ```
 dmart import school.zip

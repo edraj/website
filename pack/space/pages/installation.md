@@ -127,7 +127,7 @@ vi ~/.dmart/config.env # choose the database (see below)
 
 ## From source
 
-The source is in csdmart's GitHub repository, which is not public for now. Building needs the .NET 10 SDK, and the server needs your distro's Argon2 runtime package.
+The source is in csdmart's GitHub repository, which is not public for now. Building needs the .NET 11 SDK, and the server needs your distro's Argon2 runtime package.
 
 ```bash
 git clone https://github.com/edraj/csdmart

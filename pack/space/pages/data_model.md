@@ -68,7 +68,7 @@ A **Space** is the top-level organizational unit and the unit of isolation. It i
 }
 ```
 
-A create takes the space's `displayname`, `description`, `tags`, `slug`, `is_active`, `payload`, `hide_space` and `indexing_enabled`. It sets `languages` to `["english"]`, whatever the request sends. `languages`, `ordinal`, `hide_folders`, `icon`, `mirrors` and `primary_website` take effect only through a later `update`. An update deep-merges the `payload` it sends into the stored one and checks the result against its schema, read from the space's own `/schema`, before writing it.
+A create takes the space's `displayname`, `description`, `tags`, `slug`, `is_active`, `payload`, `hide_space` and `indexing_enabled`. It sets `languages` to `["english"]` and ignores the request's, though it refuses one that names a language DMART does not know (`INVALID_DATA`). `languages`, `ordinal`, `hide_folders`, `icon`, `mirrors` and `primary_website` take effect only through a later `update`. An update deep-merges the `payload` it sends into the stored one and checks the result against its schema, read from the space's own `/schema`, before writing it.
 
 ### Subpath — the folder hierarchy
 
