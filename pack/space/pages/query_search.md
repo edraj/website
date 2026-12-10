@@ -117,7 +117,7 @@ web01 @payload.body.dc:us-east
 
 `field` is the column name (e.g. `shortname`, `is_active`) or a dotted jsonb path (e.g. `payload.body.email`). A field that is not a column — `@title:x`, `@BadName:x` — is a `400` (`INVALID_DATA`) naming the problem; it is never silently dropped. Custom data lives under `@payload.body.<field>`.
 
-Columns the API never returns cannot be searched, as a field or as the start of a path: a user's `password`, `last_login` and `last_failed_login`, an entry's `revision`, a history row's `request_headers` and an attachment's `media`. Naming one is a `400`, and so is a table name or an SQL keyword such as `current_user`.
+Columns the API never returns cannot be searched, as a field or as the start of a path: a user's `password`, `last_login` and `last_failed_login`, a history row's `request_headers` and an attachment's `media`; nor can an entry's `revision`. Naming one is a `400`, and so is a table name or an SQL keyword such as `current_user`.
 
 The behaviour depends on which **category** `field` falls into:
 
@@ -1007,7 +1007,7 @@ Reads the per-entry change log from the `histories` table. A request with no cal
 }
 ```
 
-Each record has `resource_type: history` and the changed record's `shortname` and `subpath`, and carries in `attributes` `owner_shortname` (who made the change), `timestamp`, `diff` and `last_checksum_history`. It carries no request headers.
+Each record has `resource_type: history` and the changed record's `shortname` and `subpath`, and carries in `attributes` `owner_shortname` (who made the change), `timestamp`, `diff` and, for an entry or an attachment, `revision`: the revision that change produced. It carries no request headers.
 
 `diff` maps each changed field to its `old` and `new` value. Its keys are dotted paths: `is_active`, `displayname.en`, `payload.body.title`. An array is compared whole. A change to a short one shows the whole old and new array. An array in the body with 50 or more elements that changed in no more than half of its places shows only the elements that changed, each under its index (`payload.body.events[60]`), so appending to a long list records the added elements: an added element has no `old` and a removed one has no `new`. A field named for a secret reads `********` on both sides, at any depth, inside arrays and sub-objects too: any name holding a word such as `password`, `secret`, `token`, `otp`, `pin`, `jwt`, `authorization` or `api_key`, numbered and plural forms included. A change whose sides are only booleans (`force_password_change`) keeps its values. The row an entry's create writes lists the fields it set, each with only its `new` value, without the body; a CSV import writes none. A side that is empty or `null` is left out of the response, like any empty value (see [the response envelope](/api-docs#response-envelope)).
 
