@@ -16,7 +16,7 @@ DMART treats data as a first-class citizen, moving beyond traditional database c
 
 **Catalogs** In the catalog app, a folder opens as a table, cards, a board, a calendar, a gallery or a graph, with fields its editors choose on a Fields page and readers filter and sort by. New catalog sets up a space in four steps, from a template or blank, with sample rows or a CSV file. Items link to one another and open beside their folder, a catalog's Markdown pages show live tiles, charts and tables read from its folders, and its meetings keep their action items (see [Catalog folder pages](/folders#catalog-folder-pages)).
 
-**Multilingual** Display names and descriptions are kept in English, Arabic and Kurdish side by side.
+**Multilingual** Display names and descriptions are kept side by side in any of 28 languages, from Arabic, English and Kurdish to Chinese and Syriac.
 
 ```mermaid
 graph TD
@@ -115,7 +115,7 @@ sequenceDiagram
 
 - **Single Sign-On & Directory:** DMART can be the OpenID Connect provider for your other applications, and serve its users and groups over LDAP to mail servers and other directory clients, and its users' SSH keys to git and to servers. A directory replica on another host keeps answering LDAP sign-ins while the primary is down.
 
-- **Service Accounts Without Passwords:** A service that calls DMART is a record in `management/integrations` and gets a short-lived token for its bot from the OpenID Connect provider (`client_credentials`), with a secret DMART keeps only as a hash, or with a key pair (`private_key_jwt`). It can ask for a token addressed to one other service, act for one of its users (token exchange), and check whether a token still counts (introspection). With session tokens signed RS256, services verify DMART's tokens with its public key instead of holding `JWT_SECRET`.
+- **Service Accounts Without Passwords:** A service that calls DMART is a record in `management/integrations` and gets a short-lived token for its bot from the OpenID Connect provider (`client_credentials`), with a secret DMART keeps only as a hash, or with a key pair (`private_key_jwt`). It can ask for a token addressed to one other service, act for one of its users (token exchange), and check whether a token still counts (introspection). Session tokens are signed RS256, so services verify DMART's tokens with its public key and hold nothing that signs one.
 
 - **Realtime Notifications:** The live notification path today is realtime WebSocket broadcast. The `realtime_updates_notifier` plugin runs on data changes and workflow events and pushes update messages to connected WebSocket clients subscribed to the relevant space/subpath channels — no polling required. Each listener hears only of records it may read.
 

@@ -57,6 +57,7 @@ dm "$DMART/user/profile" | jq -c '{status, shortname: .records[0].shortname}'
 - `request_type`: `create`, `update`, `patch` (the same as `update`), `delete`, `move`, `assign`, `update_acl`, `append` (lines added to a jsonl attachment, rows to a csv one).
 - **Update merges.** Fields you send replace those fields. `payload.body` merges key by key, like a JSON merge patch: a key set to `null` is removed, keys you leave out stay. Lists such as `tags` are replaced whole.
 - A create answers with the records it wrote; an update answers with none. Read the entry back if you need it.
+- **Write over what you read.** An entry read and each query record carry `revision`. Send it back as `attributes.revision` on an `update`, `patch` or `delete` of an entry or attachment: if the record changed since, that record fails with `CONFLICT` (409) inside a `SOMETHING_WRONG` (430) answer. Read it again and retry.
 - `move` renames or moves: `attributes: {src_subpath, src_shortname, dest_subpath, dest_shortname}`.
 - `assign` hands an entry over: `attributes: {owner_shortname}`, `{owner_group_shortname}` or both. It needs `assign` on the entry. Changing the group also needs the caller in both the old and the new group, or `assign` through a grant with no row filter or condition. An empty or `null` group takes the entry out of its group.
 - `delete` of a non-empty folder needs `"force": true` at the top level. Add `"dry_run": true` first to see what would go.
