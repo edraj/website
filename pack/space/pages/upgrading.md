@@ -22,9 +22,11 @@ sudo apk upgrade dmart && sudo rc-service dmart restart
 - **At its first start,** the new version runs schema initialization, the search-text fill and any one-time `query_policies` rewrite the release brings, and builds any index it adds, which on a large `entries` table takes a while. On PostgreSQL several nodes take turns at these; see [Running several nodes](/technical#running-several-nodes), which also covers rolling back.
 - **The repositories** carry the five most recent releases.
 
-## Before restarting on 1.9.0
+## Before restarting on 1.9.1
 
-This release signs and takes session tokens as RS256 only, holds every subprocess plugin to its `capabilities` list, keeps displaynames and descriptions in 28 languages, and lets a write name the revision it read. These change what an existing deployment does:
+This release carries the .NET runtime 10.0.16, which fixes four denial-of-service vulnerabilities in the runtime 10.0.15 that 1.9.0 and 1.8.9 carry: CVE-2026-133298 and CVE-2026-136568 (ASP.NET Core), CVE-2026-128145 and CVE-2026-133285 (.NET). From 1.9.0 nothing else changes, and rolling back to it needs nothing.
+
+From 1.8.x, 1.9.0's changes apply: it signs and takes session tokens as RS256 only, holds every subprocess plugin to its `capabilities` list, keeps displaynames and descriptions in 28 languages, and lets a write name the revision it read. These change what an existing deployment does:
 
 - **Delete `JWT_SECRET`, `JWT_ACCEPT_HS256` and `JWT_SIGNING_ALG` first.** Each stops every `dmart` command, the server's start included, with the advice to delete it: `JWT_SECRET` and `JWT_ACCEPT_HS256` whatever their value, and `JWT_SIGNING_ALG` unless it is `RS256`, which is only warned about. A `config.env` written before 1.8.2 still holds `JWT_SECRET`, used or not. Look in `config.env`, in the container's volume, and in the service's drop-ins, where `Dmart__JwtSecret`, `Dmart__JwtAcceptHs256` and `Dmart__JwtSigningAlg` stop it too. 1.8.2 and later run without these lines, so delete them before upgrading.
 - **No HS256 token counts,** with or without its session row. A session begun before 1.8.2 or under `JWT_SIGNING_ALG=HS256` ends, and its holder signs in again, as does a bot or a service holding such a token. A one-time code issued under `JWT_SIGNING_ALG=HS256` no longer matches.
@@ -34,7 +36,7 @@ This release signs and takes session tokens as RS256 only, holds every subproces
 - **The database takes the new languages at the first start.** On PostgreSQL the `language` type gains their values. On SQLite the `users` table is rebuilt once, which takes a while on a large table.
 - **Entries and attachments show their `revision`,** in entry reads, query records and history rows, and a write may name it as `attributes.revision` (see [Writing over what was read](/entity-lifecycle#writing-over-what-was-read-revision)). Attachments and history rows gain a `revision` column, without a table rewrite: every attachment starts at 0, and history rows written before the upgrade have none. Of two updates of one attachment at once, the second answers `CONFLICT`.
 - **`last_checksum_history` is gone** from records, history rows and exports; a database 1.8.x made keeps the column, unused.
-- **Rolling back to 1.8.x** works on a database 1.8.x made, with the same `config.env`, which from 1.8.2 on needs none of the three lines. Before it, take out what 1.8.x cannot read: a user whose `language` is one of the new languages fails to load there, and a space whose `languages` names one fails to read. 1.8.x drops translation keys other than `en`, `ar` and `ku` when it next writes a record. A database 1.9.0 made cannot go back, since it has no `last_checksum_history` column for 1.8.x to read, and a 1.8.x Dmart.SqlAdapter fails on it too.
+- **Rolling back to 1.8.x** works on a database 1.8.x made, with the same `config.env`, which from 1.8.2 on needs none of the three lines. Before it, take out what 1.8.x cannot read: a user whose `language` is one of the new languages fails to load there, and a space whose `languages` names one fails to read. 1.8.x drops translation keys other than `en`, `ar` and `ku` when it next writes a record. A database 1.9.0 or 1.9.1 made cannot go back, since it has no `last_checksum_history` column for 1.8.x to read, and a 1.8.x Dmart.SqlAdapter fails on it too.
 
 ### Services that hold the secret
 
