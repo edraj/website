@@ -99,6 +99,8 @@ On PostgreSQL, provide a full connection string with `POSTGRES_CONNECTION`, or l
 
 **Session name.** DMART names its PostgreSQL sessions `dmart@<host>`, after the app host's name. It shows as `application_name` in `pg_stat_activity` and as `%a` in the database's log, so two DMART nodes, or DMART and another service signing in as the same role, can be told apart. A `POSTGRES_CONNECTION` that sets `Application Name` keeps its own.
 
+**No Kerberos.** DMART turns off the PostgreSQL client's GSS (Kerberos) encryption, so a connection loads no Kerberos library, which the Alpine package does not install. A `POSTGRES_CONNECTION` that sets `GSS Encryption Mode` keeps its own.
+
 ### Spaces Folder (import/export only)
 
 The on-disk `spaces/` + `.dm/meta.*.json` layout is a transfer/backup format used only by `import`, `export` and `seed` — never as a live store. `SPACES_FOLDER` defaults empty. When set, it is where `dmart seed` copies the bundled sample spaces, and the root of an optional append-only audit trail: each space's events go to `<SPACES_FOLDER>/<space>/.dm/events.jsonl` (rolled over at `EVENTS_LOG_MAX_BYTES`), which `events` queries read. Empty, no audit trail is written.
@@ -277,7 +279,7 @@ A lock does not sign the user out: access tokens already issued keep working unt
 
 Accounts of type `admin` sign in with their password and a one-time code, both checked: once the password checks out, the server sends the code. An admin with a security key or an authenticator app is sent no code; the key or app takes its place (see [Security Keys and Authenticator Apps](#security-keys-and-authenticator-apps)). An admin resets its password by code only while `force_password_change` is set on the account, which only a global admin, or the active admin that created the account, may set, and only from inside `ADMIN_IP_ALLOWLIST`.
 
-Management's users, roles, permissions and groups are for accounts of type `admin` and the built-in `dmart`. Another account's grants on them count only through the two exemptions below (see [The Management Space](/access-control#the-management-space)). At every start the log names, as `MANAGEMENT_ADMIN_ONLY`, each role whose grants there the rule limits, and `dmart check management hard` counts the accounts that hold each.
+Management's users, roles, permissions and groups are for accounts of type `admin` and the built-in `dmart`. Another account's grants on them count only through the two exemptions below (see [The Management Space](/access-control#the-management-space)). At every start the log names, as `MANAGEMENT_ADMIN_ONLY`, each role whose grants there the rule limits for an account that holds it, with how many hold each; `dmart check management hard` names the same.
 
 | Setting | Description | Default |
 |---|---|---|
