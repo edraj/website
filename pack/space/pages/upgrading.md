@@ -22,9 +22,11 @@ sudo apk upgrade dmart && sudo rc-service dmart restart
 - **At its first start,** the new version runs schema initialization, the search-text fill and any one-time `query_policies` rewrite the release brings, and builds any index it adds, which on a large `entries` table takes a while. On PostgreSQL several nodes take turns at these; see [Running several nodes](/technical#running-several-nodes), which also covers rolling back.
 - **The repositories** carry the five most recent releases.
 
-## Before restarting on 1.8.9
+## Before restarting on 1.8.10
 
-This release keeps admins' tokens off `/mcp` and adds a command that removes records no request reaches. These change what an existing deployment does:
+This release carries the .NET runtime 10.0.16, which fixes four denial-of-service vulnerabilities in the runtime 10.0.15 that 1.8.9 carries: CVE-2026-133298 and CVE-2026-136568 (ASP.NET Core), CVE-2026-128145 and CVE-2026-133285 (.NET). From 1.8.9 nothing else changes, and rolling back to it needs nothing.
+
+From 1.8.8, 1.8.9's changes apply: it keeps admins' tokens off `/mcp` and adds a command that removes records no request reaches. These change what an existing deployment does:
 
 - **`/mcp` answers `403` to an account of type `admin` or one holding a global admin's grant,** whatever token it brings: a session token from `/user/login` pasted into a client is refused like the rest, on every request, and an open event stream ends within about half a minute of its account becoming one. MCP's sign-in already gave such an account no token. Connect AI clients with an account that is not an admin (see [Model Context Protocol](/api-docs#model-context-protocol-mcp)).
 - **The `MANAGEMENT_ADMIN_ONLY` start line and the `management_admin_only` check name only the roles an account the rule limits holds,** with how many hold each, by type, deactivated accounts apart. A role only admins, `dmart` or exempt accounts hold, such as `super_admin` on most instances, is not named; `dmart access report` still lists every such role.
