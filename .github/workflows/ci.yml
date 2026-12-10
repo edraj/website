@@ -74,7 +74,7 @@ jobs:
           d="$RUNNER_TEMP/dmart"; mkdir -p "$d"
           printf '%s\n' \
             'LISTENING_HOST="127.0.0.1"' 'LISTENING_PORT=8282' 'DATABASE_DRIVER="sqlite"' \
-            "SQLITE_PATH=\"$d/dmart.db\"" "JWT_SECRET=\"$(openssl rand -hex 32)\"" \
+            "SQLITE_PATH=\"$d/dmart.db\"" \
             > "$d/config.env"
           chmod 600 "$d/config.env"
           # dmart never reads ./config.env from the working directory.
