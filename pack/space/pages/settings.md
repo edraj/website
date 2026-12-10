@@ -14,9 +14,9 @@ The `config.env` file is located with a first-match-wins lookup:
 
 A cwd-relative `./config.env` is _not_ looked up implicitly. Because the file may carry secrets such as `DATABASE_PASSWORD`, DMART refuses to read it when it is world-writable, and warns at every start when it is world-readable. A file that `BACKEND_ENV` names and DMART may not use (others may write it, or it cannot be read) stops the start; a path with no file there is passed over.
 
-**Where the first file comes from.** `dmart init` writes `~/.dmart/config.env` from the `config.env.sample` shipped beside the binary, and leaves an existing file alone. The sample's values are not all the defaults in the tables below: it sets `JWT_ACCESS_EXPIRES=3600`, `DATABASE_DRIVER="postgresql"` with `DATABASE_PASSWORD="somepassword"`, and `ADMIN_EMAIL="admin@example.com"`, among others. The RPM, DEB and APK packages instead seed `/etc/dmart/config.env` from `config.env.packaged`: SQLite at `/var/lib/dmart/dmart.db`, `SPACES_FOLDER="/var/lib/dmart/spaces"`, JSON logs, and `LISTENING_HOST="127.0.0.1"`, so a new package install answers only on the host itself; put a reverse proxy in front. Neither needs a `JWT_SECRET`: DMART makes its signing key itself (see [Keys](#keys)).
+**Where the first file comes from.** `dmart init` writes `~/.dmart/config.env` from the `config.env.sample` shipped beside the binary, and leaves an existing file alone. The sample's values are not all the defaults in the tables below: it sets `JWT_ACCESS_EXPIRES=3600`, `DATABASE_DRIVER="postgresql"` with `DATABASE_PASSWORD="somepassword"`, and `ADMIN_EMAIL="admin@example.com"`, among others. The RPM, DEB and APK packages instead seed `/etc/dmart/config.env` from `config.env.packaged`: SQLite at `/var/lib/dmart/dmart.db`, `SPACES_FOLDER="/var/lib/dmart/spaces"`, JSON logs, and `LISTENING_HOST="127.0.0.1"`, so a new package install answers only on the host itself; put a reverse proxy in front. DMART makes its signing key itself (see [Keys](#keys)).
 
-**Strict validation.** Configuration is bound and validated at startup (`ValidateOnStart`). Any **unknown key in `config.env` is rejected** and aborts startup — there is no silent fallthrough for typos. (Environment variables are not checked this way.) Keys of settings that no longer exist — `REDIS_HOST`/`PORT`/`PASSWORD`/`CONNECTION`, `ACTIVE_DATA_DB`, `WEBSITE_URL` and `WEBSITE_DIR` — are unknown keys and stop the boot. `ALLOW_PASSWORD_RESET_RESEND_AFTER` is ignored with a warning. `MANAGEMENT_SPACE` is retired: the management space is always `management`. `MANAGEMENT_SPACE="management"` still starts, with a warning to remove the line; any other value refuses to start.
+**Strict validation.** Configuration is bound and validated at startup (`ValidateOnStart`). Any **unknown key in `config.env` is rejected**: every `dmart` command, the server's start included, stops and lists the keys it does not take — there is no silent fallthrough for typos. (Environment variables are not checked this way, but for the three below.) Keys of settings that no longer exist — `REDIS_HOST`/`PORT`/`PASSWORD`/`CONNECTION`, `ACTIVE_DATA_DB`, `WEBSITE_URL` and `WEBSITE_DIR` — are unknown keys and stop the boot. Session tokens are always RS256, so `JWT_SECRET` and `JWT_ACCEPT_HS256`, whatever their value, and `JWT_SIGNING_ALG` with any value but `RS256` stop it too, each with the advice to delete the line; `JWT_SIGNING_ALG=RS256` is only warned about. So do the environment variables `Dmart__JwtSecret` and `Dmart__JwtAcceptHs256`, and `Dmart__JwtSigningAlg` other than `RS256`, when set. `ALLOW_PASSWORD_RESET_RESEND_AFTER` is ignored with a warning. `MANAGEMENT_SPACE` is retired: the management space is always `management`. `MANAGEMENT_SPACE="management"` still starts, with a warning to remove the line; any other value refuses to start.
 
 **Frontends read the server's values.** The `config.json` DMART serves cxb and catalog carries `OTP_LENGTH`, `ALLOW_OTP_RESEND_AFTER`, `OTP_TOKEN_TTL`, `MAX_UPLOAD_SIZE_MB`, `DEFAULT_QUERY_LIMIT`, `MAX_QUERY_LIMIT`, `UI_LIST_LIMIT`, and whether the password and username rules are custom (`password_rule_custom`, `username_rule_custom`), with their hints (`password_hint`, `username_hint`), and `sign_up_open`, true with `IS_REGISTRABLE` and a channel in `REGISTRATION_ENABLED_CHANNELS`: catalog offers sign-up only then. A frontend DMART does not serve can read the same from `GET /public/client-config`. The `backend_timeout` in that `config.json` is at least `REQUEST_TIMEOUT` + 5 seconds, so the server's own timeout answer arrives before the frontend gives up.
 
@@ -99,6 +99,8 @@ On PostgreSQL, provide a full connection string with `POSTGRES_CONNECTION`, or l
 
 **Session name.** DMART names its PostgreSQL sessions `dmart@<host>`, after the app host's name. It shows as `application_name` in `pg_stat_activity` and as `%a` in the database's log, so two DMART nodes, or DMART and another service signing in as the same role, can be told apart. A `POSTGRES_CONNECTION` that sets `Application Name` keeps its own.
 
+**No Kerberos.** DMART turns off the PostgreSQL client's GSS (Kerberos) encryption, so a connection loads no Kerberos library, which the Alpine package does not install. A `POSTGRES_CONNECTION` that sets `GSS Encryption Mode` keeps its own.
+
 ### Spaces Folder (import/export only)
 
 The on-disk `spaces/` + `.dm/meta.*.json` layout is a transfer/backup format used only by `import`, `export` and `seed` — never as a live store. `SPACES_FOLDER` defaults empty. When set, it is where `dmart seed` copies the bundled sample spaces, and the root of an optional append-only audit trail: each space's events go to `<SPACES_FOLDER>/<space>/.dm/events.jsonl` (rolled over at `EVENTS_LOG_MAX_BYTES`), which `events` queries read. Empty, no audit trail is written.
@@ -118,20 +120,17 @@ With `DATA_ASSET_SQL=true`, a SQLite database stored as a `data_asset` attachmen
 
 ## Security & Authentication
 
-Authentication is JWT Bearer with Argon2id password hashing. Session tokens are signed RS256 with a key DMART makes itself, which lets other services verify them from `/oidc/jwks` without being able to sign one (see [Keys](#keys)). HS256 with `JWT_SECRET` is deprecated, and 1.9.0 removes it (see [Moving off HS256](#moving-off-hs256)). With `ENABLE_MCP=true` DMART also runs an OAuth 2.1 authorization server for MCP clients, and with `OIDC_ISSUER` set, an OpenID Connect provider that signs its tokens with its own RSA key and issues services their own tokens.
+Authentication is JWT Bearer with Argon2id password hashing. Session tokens are signed RS256 with a key DMART makes itself, which lets other services verify them from `/oidc/jwks` without being able to sign one (see [Keys](#keys)). No other signature counts. With `ENABLE_MCP=true` DMART also runs an OAuth 2.1 authorization server for MCP clients, and with `OIDC_ISSUER` set, an OpenID Connect provider that signs its tokens with its own RSA key and issues services their own tokens.
 
 ### JWT & Sessions
 
 | Setting | Description | Default |
 |---|---|---|
-| `JWT_SECRET` | **Deprecated; 1.9.0 removes it.** Signs session tokens only under `JWT_SIGNING_ALG=HS256`, which needs it. While set, the HS256 tokens it signed and the session and code hashes made with it still count, as `JWT_ACCEPT_HS256` says, so nobody is signed out. A new install leaves it out. Set, it must be at least 32 bytes and 10 distinct characters, and not the `change-me` placeholder. | `""` |
 | `JWT_ISSUER` | Expected `iss` claim. The public base of the MCP OAuth discovery URLs is the first of `JWT_ISSUER`, `OIDC_ISSUER` and `APP_URL` that is an absolute `http(s)` URL, else the request's host; behind a path prefix set `JWT_ISSUER` to the public URL (`https://host.example/dmart`). Changing it invalidates every token already issued. | `"dmart"` |
 | `JWT_AUDIENCE` | Expected `aud` claim | `"dmart"` |
 | `JWT_ACCESS_EXPIRES` | Access-token lifetime (seconds) | `2592000` (30d) |
 | `JWT_REFRESH_DAYS` | Refresh-token lifetime (days). Only `/oauth/token` issues refresh tokens; `/user/login` gives one long-lived access token. | `30` |
-| `JWT_REQUIRE_TOKEN_USE` | Reject JWTs lacking the `token_use` claim (access vs refresh separation) | `false` |
-| `JWT_SIGNING_ALG` | How session tokens are signed: `RS256` with the node's own key (see [Keys](#keys)), whose public half `/oidc/jwks` publishes, or `HS256` with `JWT_SECRET`, deprecated, for an install whose services still verify or sign tokens with the secret (see [Moving off HS256](#moving-off-hs256)). `HS256` needs `JWT_ACCEPT_HS256=true`, which it implies when that is left out. RS256 tokens are accepted under either. | `RS256` |
-| `JWT_ACCEPT_HS256` | Which HS256 session tokens still count: `sessions`, one with a session row, as every person's sign-in has, so `JWT_SECRET` alone forges nothing; `false`, none; `true`, any, a bot's or a service's with no session row too, only while a service still signs tokens with `JWT_SECRET` itself. Read in any case. Under `sessions`, each refused token logs a warning naming its account, at most once an hour per account: "Refused an HS256 token with no session row". | `sessions`; `true` under `JWT_SIGNING_ALG=HS256` |
+| `JWT_REQUIRE_TOKEN_USE` | Has no effect: every token DMART accepts carries a `token_use` claim matching its type. | `false` |
 | `KEYS_DIR` | Where DMART keeps the keys it makes (see [Keys](#keys)), as an absolute path. Empty: `keys` in systemd's state directory (`/var/lib/dmart/keys` for the RPM and DEB packages), else `/var/lib/dmart/keys` when it exists and the account may enter it (the APK package's service makes it), else `keys` beside the `config.env` that `BACKEND_ENV` names when that directory may be written, else `~/.dmart/keys`. | `""` |
 | `MAX_SESSIONS_PER_USER` | Max concurrent sessions per user; past it the oldest sessions end | `5` |
 | `SESSION_INACTIVITY_TTL` | Idle seconds before a JWT is rejected and its session deleted (0 = disabled) | `0` |
@@ -146,25 +145,12 @@ DMART makes the keys it needs itself at its first start, in `KEYS_DIR`: the dire
 - **The signing key, one per node:** an RSA key in `KEYS_DIR/signing-key.pem`, or in `OIDC_SIGNING_KEY_FILE` when a deployment names one it already has. It signs session tokens, and the OpenID Connect provider's tokens when that is on.
 - **Every node's public key, in the database:** each node registers its own at start and every five minutes, every node accepts a token any registered key signed, and `/oidc/jwks` lists them all. Nodes behind one load balancer share nothing but the database: a new node registers and is trusted, and no secret is copied between them. A key no node has registered again for longer than any token it signed can live, plus a day, drops out.
 - **The authenticator apps' key,** `KEYS_DIR/totp-key`, which every node needs the same copy of: see [Security Keys and Authenticator Apps](#security-keys-and-authenticator-apps).
-- **The one-time codes' hashing key,** in the database, made by the first node and shared by all; or `KEYS_DIR/otp-hash-key`, when an operator puts one there (32 or more random bytes, in base64). Every node then needs the same copy, and the database's key still checks codes issued under it. DMART never creates the file, and logs the key's id and source at start. Session tokens are stored as a SHA-256 and need no key. Under `JWT_SIGNING_ALG=HS256` both are stored as an HMAC keyed from `JWT_SECRET` instead, for a service that looks a session or a code up itself.
+- **The one-time codes' hashing key,** in the database, made by the first node and shared by all; or `KEYS_DIR/otp-hash-key`, when an operator puts one there (32 or more random bytes, in base64). Every node then needs the same copy, and the database's key still checks codes issued under it. DMART never creates the file, and logs the key's id and source at start. Session tokens are stored as a SHA-256 and need no key.
 
 Keep `KEYS_DIR` with the backups: a node that loses its signing key makes a new one at its next start, and the tokens it signed end.
 
 - **Changing a node's key.** Move `signing-key.pem` aside and restart. The node makes a new key and registers it, and the old one, no longer registered again, keeps verifying what it signed until those tokens have expired. `OIDC_SIGNING_KEY_PREVIOUS_FILE` can name it as well: published and verifying, never signing.
 - **On the host.** `dmart cli` and `dmart selfcheck`, given no password, sign their token with the node's key, so run them as the account DMART runs as (`sudo -u dmart` for the packages), with the same `KEYS_DIR`. They never create a key.
-
-#### Moving off HS256
-
-[Apps and services: from a shared secret to OAuth 2](/api-docs#apps-and-services-from-a-shared-secret-to-oauth-2) draws who holds what under each.
-
-A service that verifies DMART's tokens with `JWT_SECRET` can also sign one, and with `JWT_ACCEPT_HS256=true` DMART takes it for any bot, whatever its grants. Under the default `sessions` a copy of the secret signs nothing DMART takes, but a service that still verifies or signs tokens with it stops working. It verifies them from `/oidc/jwks` instead, served whether or not the OpenID Connect provider is on (see [Verifying DMART's tokens in another service](/api-docs#verifying-dmarts-tokens-in-another-service)).
-
-An install whose services still use the secret sets `JWT_SIGNING_ALG=HS256`. That line alone signs and accepts tokens as HS256 always did, bots' and services' included, and stores sessions and one-time codes under hashes keyed from `JWT_SECRET`, for a service that looks a session up in `sessions`, or a code in `otps`, itself. Then, one service at a time:
-
-1. Each service accepts RS256 from the JWKS as well as HS256.
-2. A service that signs its own tokens with the secret moves to a token of its own ([`client_credentials`](/api-docs#a-services-own-token-client_credentials)).
-3. Once every service has moved, remove `JWT_SIGNING_ALG=HS256` and restart. New tokens are RS256. People's HS256 tokens keep working while their sessions last, and a bot or service holding an HS256 token signs in again for an RS256 one.
-4. Each service deletes its copy of the secret. `JWT_SECRET` stays in `config.env` until 1.9.0 removes it, since the session and code hashes made with it still match through it.
 
 ### Brute-force & Rate Limiting
 
@@ -277,7 +263,7 @@ A lock does not sign the user out: access tokens already issued keep working unt
 
 Accounts of type `admin` sign in with their password and a one-time code, both checked: once the password checks out, the server sends the code. An admin with a security key or an authenticator app is sent no code; the key or app takes its place (see [Security Keys and Authenticator Apps](#security-keys-and-authenticator-apps)). An admin resets its password by code only while `force_password_change` is set on the account, which only a global admin, or the active admin that created the account, may set, and only from inside `ADMIN_IP_ALLOWLIST`.
 
-Management's users, roles, permissions and groups are for accounts of type `admin` and the built-in `dmart`. Another account's grants on them count only through the two exemptions below (see [The Management Space](/access-control#the-management-space)). At every start the log names, as `MANAGEMENT_ADMIN_ONLY`, each role whose grants there the rule limits, and `dmart check management hard` counts the accounts that hold each.
+Management's users, roles, permissions and groups are for accounts of type `admin` and the built-in `dmart`. Another account's grants on them count only through the two exemptions below (see [The Management Space](/access-control#the-management-space)). At every start the log names, as `MANAGEMENT_ADMIN_ONLY`, each role whose grants there the rule limits for an account that holds it, with how many hold each; `dmart check management hard` names the same.
 
 | Setting | Description | Default |
 |---|---|---|
@@ -331,7 +317,7 @@ These set how new hashes are made. A stored hash keeps its own parameters, so ch
 
 Email and SMS each have an on/off switch, `IS_SMTP_ENABLED` and `IS_SMPP_ENABLED`. Left unset, a channel is on exactly when it has a real gateway. A channel that is off sends nothing, mocked or not, and logs no code, while the request still succeeds, so a code sent over it reaches nobody. Startup names a gateway or a mock that an off channel ignores.
 
-**The message text.** A code goes out as `otp_message`, by SMS and as an email's body, with `{code}` replaced by the code and `{otp_ttl}` by `OTP_TOKEN_TTL` in minutes. An email's subject is `otp_email_subject`, which never carries the code. Both come from the built-in language files (english, arabic and kurdish), in the account's language, falling back to English. To change them, put the keys in `~/.dmart/languages/<english|arabic|kurdish>.json`: each key there overrides the built-in one, and the rest stay. The files are read at start.
+**The message text.** A code goes out as `otp_message`, by SMS and as an email's body, with `{code}` replaced by the code and `{otp_ttl}` by `OTP_TOKEN_TTL` in minutes. An email's subject is `otp_email_subject`, which never carries the code. Both come from the built-in language files (english, arabic and kurdish), in the account's language, falling back to English. To change them, or to give another language its own, put the keys in `~/.dmart/languages/<language>.json`, named by the language's full name (`german.json`): each key there overrides the built-in one, and the rest stay. The files are read at start.
 
 ### SMTP
 

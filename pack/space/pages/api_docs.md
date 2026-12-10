@@ -2,9 +2,9 @@ Comprehensive reference for the DMART API. All endpoints, data structures, and u
 
 ## Base URL & Authentication
 
-The API is served by the self-contained DMART binary (.NET 10 Native AOT) on ASP.NET Core / Kestrel. The base URL for all API requests is typically: `http://localhost:8282` (or as configured via `LISTENING_HOST` / `LISTENING_PORT`). `GET /` answers `{"status":"success","message":"DMART-CS API"}`.
+The API is served by the self-contained DMART binary (.NET 11 Native AOT) on ASP.NET Core / Kestrel. The base URL for all API requests is typically: `http://localhost:8282` (or as configured via `LISTENING_HOST` / `LISTENING_PORT`). `GET /` answers `{"status":"success","message":"DMART-CS API"}`.
 
-Most endpoints require authentication with a JWT bearer token, supplied either as a header or a cookie. DMART signs it RS256 with a key of its own, so that other services can [verify it with the public key](#verifying-dmarts-tokens-in-another-service), or HS256 with `JWT_SECRET` under the deprecated `JWT_SIGNING_ALG=HS256`:
+Most endpoints require authentication with a JWT bearer token, supplied either as a header or a cookie. DMART signs it RS256 with a key of its own, so that other services can [verify it with the public key](#verifying-dmarts-tokens-in-another-service):
 
 **Header** `Authorization: Bearer <your_token>`
 
@@ -145,7 +145,7 @@ A query that leaves out `limit` gets `DEFAULT_QUERY_LIMIT` rows (10 by default).
 | **ContentType** (22) | `text`, `comment`, `reaction`, `markdown`, `html`, `json`, `image`, `image_jpeg`, `image_png`, `image_svg`, `image_gif`, `image_webp`, `python`, `pdf`, `audio`, `video`, `csv`, `parquet`, `jsonl`, `apk`, `sqlite`, `binary` |
 | **ActionType** (11) | `query`, `view`, `update`, `create`, `delete`, `attach`, `assign`, `move`, `progress_ticket`, `lock`, `unlock` |
 | **QueryType** (12) | `search`, `subpath`, `events`, `history`, `tags`, `random`, `spaces`, `counters`, `reports`, `aggregation`, `attachments`, `attachments_aggregation` |
-| **Language** (5) | `arabic`, `english`, `kurdish`, `french`, `turkish` These full spellings are the persisted enum wire values (e.g. `space.languages`). The `displayname` / `description` translation maps are keyed by 2-letter codes, and keep only `en`, `ar` and `ku`: any other key is dropped on write, and a plain string is stored as `en`. Those keys are not Language enum values. |
+| **Language** (28) | `arabic`, `english`, `kurdish`, `french`, `turkish`, `german`, `spanish`, `italian`, `portuguese`, `dutch`, `russian`, `ukrainian`, `polish`, `greek`, `swedish`, `chinese`, `japanese`, `korean`, `hindi`, `urdu`, `bengali`, `indonesian`, `malay`, `persian`, `hebrew`, `armenian`, `azerbaijani`, `syriac`. These full spellings are the wire values of a user's `language` and a space's `languages`, which also take each language's code, in any case; another value is refused (`INVALID_DATA`), and an empty one reads as `english`. The `displayname` / `description` translation maps are keyed by the codes, exactly as written: `ar`, `en`, `ku`, `fr`, `tr`, `de`, `es`, `it`, `pt`, `nl`, `ru`, `uk`, `pl`, `el`, `sv`, `zh`, `ja`, `ko`, `hi`, `ur`, `bn`, `id`, `ms`, `fa`, `he`, `hy`, `az`, `syr`. A write that adds another key, such as `en-US`, `en_GB` or `kd` (Kurdish is `ku`), is refused with `INVALID_DATA`, naming it, on every route and MCP tool but an import, which keeps it; a plugin's `save_entry` or `update_user` answers code 2. A key the record already holds may be sent back, and `null` removes it. A plain string is stored as `en`. |
 | **SortType** (2) | `ascending`, `descending` |
 | **UserType** (4) | `web`, `mobile`, `bot`, `admin` |
 | **PluginType** (2) | `hook`, `api` |
@@ -221,7 +221,7 @@ Some codes look like HTTP statuses and are not: `400` is a name already taken (H
 | 203 | `INVALID_SPACE_NAME` | 400 | A missing or malformed space name. |
 | 205 | `ALREADY_EXIST_SPACE_NAME` | 409 | Creating a space that exists. |
 | 213 | `MISSING_DESTINATION_OR_SHORTNAME` | 400 | A `move` without `dest_subpath` and `dest_shortname`. |
-| 409 | `CONFLICT` | 409 | An update, move or delete found the entry changed since it was read and authorized, or the folder whose rules a write is checked against changed; or a user account changed while the request ran. Nothing is written: read the record again and resend. In `/managed/request` it is the failed record's `error_code`. |
+| 409 | `CONFLICT` | 409 | An update, move or delete found the entry changed since it was read and authorized, an update or delete found the attachment changed, or the record is not at the `attributes.revision` the request names; or the folder whose rules a write is checked against changed; or a user account changed while the request ran. Nothing is written: read the record again and resend. In `/managed/request` it is the failed record's `error_code`. |
 | 430 | `SOMETHING_WRONG` | 400 / 500 | `400`: a `/managed/request` batch in which some records failed, or a check the server could not complete (uniqueness, the embedding provider). `500`: a server or database fault. |
 | 120 | `JQ_TIMEOUT` | 400 / 503 | `400`: a `jq_filter` ran too long. `503`: every jq slot was busy. |
 | 121 | `JQ_ERROR` | 400 / 503 | `400`: a `jq_filter` that is invalid or fails. `503`: no `jq` on the server. |
@@ -310,7 +310,7 @@ Accounts of type `admin` sign in with their password **and** a one-time code. Th
 
 An account with a security key or an authenticator app signs in with its password and that. The right password answers `OTP_NEEDED` (115) with the step in `error.info`, and the sign-in completes with the password and the key's answer (`webauthn`), the app's code (`totp`) or a recovery code (`recovery_code`). It takes the place of an admin's code, which is then not sent, and of the code a `mobile` account's new device or a web account's new browser would be asked for. See [Security Keys and Passkeys](#security-keys-and-passkeys) and [Authenticator Apps](#authenticator-apps).
 
-The access token's header is `{"alg":"RS256","typ":"at+jwt","kid":…}`, naming the node's key (an HS256 one, under `JWT_SIGNING_ALG=HS256`, has no `kid`). Its claims are `sub` (the shortname), `iss` (`JWT_ISSUER`), `aud` (`JWT_AUDIENCE`), `iat`, `exp`, `token_use` (`access`), `jti`, `roles`, `data` (`shortname`, `type`) and `expires`. `/user/login` issues no refresh token.
+The access token's header is `{"alg":"RS256","typ":"at+jwt","kid":…}`, naming the node's key. Its claims are `sub` (the shortname), `iss` (`JWT_ISSUER`), `aud` (`JWT_AUDIENCE`), `iat`, `exp`, `token_use` (`access`), `jti`, `roles`, `data` (`shortname`, `type`) and `expires`. `/user/login` issues no refresh token.
 
 GET `/user/profile`
 
@@ -322,7 +322,7 @@ Returns the caller's permission map as `attributes.permissions`, keyed `space:su
 
 POST `/user/profile`
 
-Updates the profile of the currently logged-in user: `displayname`, `description`, `language` and `payload`. A new `password` needs the current one in `old_password`, also under `force_password_change`: without it the answer is `PASSWORD_RESET_ERROR` (HTTP `403`), and a wrong one answers `UNMATCHED_DATA` (HTTP `401`) and counts toward the lockout. An account with no password cannot set one here (`PASSWORD_RESET_ERROR` too); it gets its first one through a password reset. Email and phone change only through `/user/verify-contact`, the device only by signing in from it, and payload fields listed in `USER_PROFILE_PAYLOAD_PROTECTED_FIELDS`, or left out of `USER_PROFILE_PAYLOAD_EDITABLE_FIELDS` when that is set, not at all. The payload keeps the record's `schema_shortname` and `content_type`: a request that changes or clears either is refused with `PROTECTED_FIELD`, and a record with none may take only `USER_PAYLOAD_SCHEMA`. The `payload` is checked against its schema only when the update changes it, so a request that sends none, or sends the stored one back, is not refused because the schema has since tightened; a user update through `/managed/request` is checked the same way.
+Updates the profile of the currently logged-in user: `displayname`, `description`, `language` and `payload`. `displayname` and `description` merge language by language, and `null` leaves them as they are. A `language` DMART does not know is refused (`INVALID_DATA`). A new `password` needs the current one in `old_password`, also under `force_password_change`: without it the answer is `PASSWORD_RESET_ERROR` (HTTP `403`), and a wrong one answers `UNMATCHED_DATA` (HTTP `401`) and counts toward the lockout. An account with no password cannot set one here (`PASSWORD_RESET_ERROR` too); it gets its first one through a password reset. Email and phone change only through `/user/verify-contact`, the device only by signing in from it, and payload fields listed in `USER_PROFILE_PAYLOAD_PROTECTED_FIELDS`, or left out of `USER_PROFILE_PAYLOAD_EDITABLE_FIELDS` when that is set, not at all. The payload keeps the record's `schema_shortname` and `content_type`: a request that changes or clears either is refused with `PROTECTED_FIELD`, and a record with none may take only `USER_PAYLOAD_SCHEMA`. The `payload` is checked against its schema only when the update changes it, so a request that sends none, or sends the stored one back, is not refused because the schema has since tightened; a user update through `/managed/request` is checked the same way.
 
 POST `/user/logout`
 
@@ -503,7 +503,7 @@ In a route that ends `{subpath}/{shortname}`, an entry at the root of a space is
 
 POST `/managed/request`
 
-Performs batch operations (create, update, delete, etc.). A `shortname` of `auto` has the server pick one. Update and patch answer with no records; the other request types return the records written, an [append](/entity-lifecycle#adding-to-a-jsonl-or-csv-attachment-append) each attachment with its `appended`, `length` and `checksum`. When any record fails, the others are still applied and the request answers `SOMETHING_WRONG` (430). Its `error.info[0]` lists the records that succeeded under the key `successful`, and those that failed under `failed`, each as its `record` (the shortname), `error_code` and `error` (the message). An entry update, move or delete that finds the entry changed since the request read and authorized it fails with `CONFLICT` (409) and writes nothing; read it again and resend.
+Performs batch operations (create, update, delete, etc.). A `shortname` of `auto` has the server pick one. Update and patch answer with no records; the other request types return the records written, an [append](/entity-lifecycle#adding-to-a-jsonl-or-csv-attachment-append) each attachment with its `appended`, `length` and `checksum`. When any record fails, the others are still applied and the request answers `SOMETHING_WRONG` (430). Its `error.info[0]` lists the records that succeeded under the key `successful`, and those that failed under `failed`, each as its `record` (the shortname), `error_code` and `error` (the message). An entry update, move or delete, or an attachment update or delete, that finds the record changed since the request read and authorized it, or not at the `attributes.revision` the request names, fails with `CONFLICT` (409) and writes nothing; read it again and resend (see [Writing over what was read](/entity-lifecycle#writing-over-what-was-read-revision)).
 
 A `payload` sent as a JSON string is read as the object it holds, before any check, so it is stored and judged like one; a string holding no object fails with `INVALID_DATA`. An update's `payload` on a user, role, group, permission or space is deep-merged into the stored one, as an entry's is (a `null` removes its key), and the result is checked against its schema before it is written.
 
@@ -573,7 +573,7 @@ Natural-language (vector) search — embeds the query and returns the top-N most
 
 **`facets`** names up to 10 fields to count, each a column a listing returns (`tags`, `resource_type`, `owner_shortname`) or a path into a JSON column (`@payload.body.brand`, `displayname.en`); the `@` is optional. `attributes.facets` then maps each field, without its `@`, to `[{"value": …, "count": n}]`: how many of the entries `matched` counts have that value, most frequent first, at most 50 values. Those are the nearest candidates the search read that the caller may read, or in hybrid mode every entry either side found, so the counts describe the neighbourhood of the query, not the whole space. An array counts each of its values once per entry; an object, a null, an empty string or a missing field counts nothing; a value keeps its JSON type. A field with nothing to count has an empty list, which the answer leaves out like any empty value. Any other field, or more than 10, is refused with `INVALID_DATA`. To narrow by a value, send it back in `search`.
 
-An entry is embedded by its shortname, its English and Arabic displayname, its tags, its English and Arabic description, and its JSON body, in that order. HTML in a displayname or description is reduced to its text. The embedding model reads only the start of that text, about 512 tokens, so the short fields come first.
+An entry is embedded by its shortname, its displayname in every language it has (`en`, `ar` and `ku` first), its tags, its description in every language, and its JSON body, in that order. HTML in a displayname or description is reduced to its text. The embedding model reads only the start of that text, about 512 tokens, so the short fields come first.
 
 ```
 // request
@@ -623,7 +623,7 @@ Global admins only. Returns the live progress of the current or last re-index ru
 
 POST `/managed/import`
 
-Imports data from a ZIP file. Body: `multipart/form-data` with `zip_file`, or the ZIP itself as the body. Global admins only. It is not cut off at `REQUEST_TIMEOUT`: it runs as long as the archive takes, and stops if the client hangs up. The answer counts what was inserted (`entries_inserted`, `users_inserted`, …), `skipped` and `failed_count`, and lists failed rows in `failed`, the first 1,000 (`failed_truncated: true` past that). A user of type `admin`, in the archive or already there, is imported only by a global admin whose own account is of type `admin`; for anyone else its row fails. Rows of a space the instance does not have, and the archive does not create, are refused and reported with `"kind": "space-missing"`. Rows that already exist are replaced from the archive, and every record keeps the owner the archive names. A user, role, group or permission it replaces gets a history row of what changed, by the caller. The server's own `dmart import` command instead skips existing rows unless given `-r` (see [CLI](/cli)).
+Imports data from a ZIP file. Body: `multipart/form-data` with `zip_file`, or the ZIP itself as the body. Global admins only. It is not cut off at `REQUEST_TIMEOUT`: it runs as long as the archive takes, and stops if the client hangs up. The answer counts what was inserted (`entries_inserted`, `users_inserted`, …), `skipped` and `failed_count`, and lists failed rows in `failed`, the first 1,000 (`failed_truncated: true` past that). Records whose `displayname` or `description` holds a key that is not a language code are imported as they are, and counted in `unknown_language_records`. A user of type `admin`, in the archive or already there, is imported only by a global admin whose own account is of type `admin`; for anyone else its row fails. Rows of a space the instance does not have, and the archive does not create, are refused and reported with `"kind": "space-missing"`. Rows that already exist are replaced from the archive, and every record keeps the owner the archive names. A user, role, group or permission it replaces gets a history row of what changed, by the caller. The server's own `dmart import` command instead skips existing rows unless given `-r` (see [CLI](/cli)).
 
 POST `/managed/export`
 
@@ -654,7 +654,7 @@ POST `/managed/resource_with_payload`
 
 Uploads a file as payload. Body: `multipart/form-data` with `payload_file`, `request_record` (the record, as a JSON file part), `space_name`, and an optional `sha`.
 
-- **Attachments** (`media`, `data_asset`, `comment`, `reply`, `reaction`, `json`, `share`, `relationship`, `alteration`, `lock`) store the file's bytes. `payload.body` becomes `<shortname>.<ext>`, and `content_type` comes from the part's MIME type, else the file's extension, else `binary`. Uploading to an existing attachment of the same type overwrites it in place: that needs `update` on it, and keeps its uuid, creation time, owner, owner group and ACL, and the `slug`, `displayname`, `description`, `tags` and `is_active` the record leaves out. An attachment of another type at that address answers `SHORTNAME_ALREADY_EXIST`.
+- **Attachments** (`media`, `data_asset`, `comment`, `reply`, `reaction`, `json`, `share`, `relationship`, `alteration`, `lock`) store the file's bytes. `payload.body` becomes `<shortname>.<ext>`, and `content_type` comes from the part's MIME type, else the file's extension, else `binary`. Uploading to an existing attachment of the same type overwrites it in place: that needs `update` on it, and keeps its uuid, creation time, owner, owner group and ACL, and the `slug`, `displayname`, `description`, `tags` and `is_active` the record leaves out. A `displayname` or `description` it sends merges into the stored one language by language. An attachment of another type at that address answers `SHORTNAME_ALREADY_EXIST`.
 - **Every other type** (`content`, `ticket`, `schema`, and also `csv`, `jsonl`, `sqlite` and `parquet`) takes a JSON file, which becomes `payload.body`; any other file answers `INVALID_DATA`.
 - **Not** `space`, `user`, `role`, `group` or `permission`: those are written through `/managed/request`, and this route answers them `NOT_SUPPORTED_TYPE` (217) before it reads the file.
 - **The record.** `request_record` is at most 1 MB, and a `uuid` in it must be a UUID (`INVALID_DATA`). Its `is_active`, a JSON boolean, is stored; without it the record is active.
@@ -673,7 +673,7 @@ Creates resources from a CSV file. Body: `multipart/form-data` with `resources_f
 
 GET `/managed/entry/{resource_type}/{space}/{subpath}/{shortname}`
 
-Gets the metadata of a resource: the record's own JSON, not wrapped in the envelope. `?retrieve_json_payload=true` adds the payload body, `?retrieve_attachments=true` the attachments the caller may read (none when the record's ACL denies the caller `query`), and `?retrieve_lock_status=true` the lock holder. `resource_type` may also be `space`, `user`, `role` or `permission`. A record that is missing, or that the caller may not read, answers `404`. A user read this way leaves out `last_login`, `last_failed_login`, `is_deleted` and `deleted_at`, as a listing does, and a soft-deleted account answers `404`. This route, `byuuid` and `byslug` read entries, not attachments: read an attachment through its parent's `retrieve_attachments`, a query of `type` `attachments`, or the payload route.
+Gets the metadata of a resource: the record's own JSON, not wrapped in the envelope, an entry's with its `revision`. `?retrieve_json_payload=true` adds the payload body, `?retrieve_attachments=true` the attachments the caller may read (none when the record's ACL denies the caller `query`), and `?retrieve_lock_status=true` the lock holder. `resource_type` may also be `space`, `user`, `role` or `permission`. A record that is missing, or that the caller may not read, answers `404`. A user read this way leaves out `last_login`, `last_failed_login`, `is_deleted` and `deleted_at`, as a listing does, and a soft-deleted account answers `404`. This route, `byuuid` and `byslug` read entries, not attachments: read an attachment through its parent's `retrieve_attachments`, a query of `type` `attachments`, or the payload route.
 
 GET `/managed/byuuid/{uuid}`
 
@@ -920,75 +920,43 @@ The claims are in the ID token as well as at `/oidc/userinfo`, which releases on
 - **One instance.** Authorization codes live 60 seconds in the process's memory, so run the provider on one instance, or route `/oidc/*` to one.
 - **Not supported:** refresh tokens and a logout endpoint (`end_session_endpoint`).
 
-### Apps and services: from a shared secret to OAuth 2
+### Apps and services: tokens from OAuth 2
 
-DMART signs its session tokens with a key only it holds and publishes the public half, and a service gets its own tokens from DMART through OAuth 2. Under the deprecated `JWT_SIGNING_ALG=HS256`, which 1.9.0 removes, it signs them with one shared secret, `JWT_SECRET`, and a service that checks them keeps a copy, which can also sign a token DMART takes for any bot. [Moving off HS256](/settings#moving-off-hs256) has the steps.
+DMART signs its session tokens with a key only it holds and publishes the public half, and a service gets its own tokens from DMART through OAuth 2. A service that checks DMART's tokens holds nothing that signs one.
 
-**An app, and a service it calls.** Nothing changes for the app. The service checks the user's token with DMART's public key instead of a copy of the secret.
-
-Before, with a shared secret (`JWT_SIGNING_ALG=HS256`, deprecated):
+**An app, and a service it calls.** The app signs in and passes the user's token on; the service checks it with DMART's public key.
 
 ```mermaid
 flowchart TB
     App["Your app<br/>web, mobile or SDK"]
-    Svc["Your service<br/>checks the user's token<br/>with a copy of JWT_SECRET"]
-    D["DMART<br/>signs with JWT_SECRET"]
+    Svc["Your service<br/>checks the user's token<br/>with DMART's public key"]
+    D["DMART<br/>signs with a key<br/>only it holds"]
     App <-->|"signs in,<br/>gets a token"| D
     App -->|"the user's token"| Svc
-    Svc ~~~ D
+    Svc -->|"gets the public key"| D
 ```
 
-After, with a public key and OAuth 2 (`RS256`, the default); the thick lines are what changes:
+**Service to service.** A billing service calls DMART as its own bot, and calls a ledger service. It gets both tokens from DMART with a client secret, and the ledger's token works nowhere else.
 
 ```mermaid
 flowchart TB
-    App["Your app<br/>web, mobile or SDK"]
-    Svc["Your service<br/>checks the user's token<br/>with DMART's public key"]:::changed
-    D["DMART<br/>signs with a key<br/>only it holds"]:::changed
-    App <-->|"signs in,<br/>gets a token"| D
-    App -->|"the user's token"| Svc
-    Svc ==>|"gets the public key"| D
-    classDef changed stroke-width:3px
+    A["Billing service<br/>keeps a client secret"]
+    B["Ledger service<br/>checks tokens with<br/>DMART's public key"]
+    D["DMART<br/>signs with a key<br/>only it holds"]
+    A -->|"gets its bot's token,<br/>and one for the ledger,<br/>with its client secret"| D
+    A -->|"the ledger's token,<br/>which DMART refuses"| B
+    B -->|"gets the public key"| D
 ```
 
-**Service to service.** A billing service calls DMART as its own bot, and calls a ledger service. It gets both tokens from DMART with a client secret, instead of the bot's password or a token it signs itself, and the ledger's token works nowhere else.
+What each one does:
 
-Before:
-
-```mermaid
-flowchart TB
-    A["Billing service<br/>keeps its bot's password<br/>or a copy of JWT_SECRET"]
-    B["Ledger service<br/>checks tokens with<br/>a copy of JWT_SECRET"]
-    D["DMART<br/>signs with JWT_SECRET"]
-    A -->|"calls as its bot, with a token<br/>from the bot's password<br/>or signed with the secret"| D
-    A -->|"the same token,<br/>which DMART takes too"| B
-    B ~~~ D
-```
-
-After:
-
-```mermaid
-flowchart TB
-    A["Billing service<br/>keeps a client secret"]:::changed
-    B["Ledger service<br/>checks tokens with<br/>DMART's public key"]:::changed
-    D["DMART<br/>signs with a key<br/>only it holds"]:::changed
-    A ==>|"gets its bot's token,<br/>and one for the ledger,<br/>with its client secret"| D
-    A ==>|"the ledger's token,<br/>which DMART refuses"| B
-    B ==>|"gets the public key"| D
-    classDef changed stroke-width:3px
-```
-
-What changes for whom:
-
-| Who | Shared secret | Public key and OAuth 2 |
-|---|---|---|
-| **An app** (web, mobile, the SDKs) | Signs in and sends its token | The same; only the token's signature differs |
-| **A service that checks a user's token** | With a copy of `JWT_SECRET`, which can also sign a token for any bot | With DMART's [public key](#verifying-dmarts-tokens-in-another-service), which signs nothing; [introspection](#introspection) sees a logout before `exp` |
-| **A service that calls DMART** | As its bot, with the bot's password or a token it signs with the secret | Is an [integration record](#integration-records), and gets its bot's token with [`client_credentials`](#a-services-own-token-client_credentials), from a client secret or a key pair |
-| **A service that calls DMART for a user** | Passes the user's token on | Exchanges it for a token naming the service ([token exchange](#acting-for-a-user-token-exchange)) |
-| **A service that calls another service** | Sends a token DMART and every other service take | Sends a [token for that service alone](#tokens-for-one-service) |
-
-Under the default `JWT_ACCEPT_HS256=sessions` a copy of the secret signs nothing DMART takes: an HS256 token counts only with its session row, as a person's sign-in has.
+| Who | How |
+|---|---|
+| **An app** (web, mobile, the SDKs) | Signs in and sends its token |
+| **A service that checks a user's token** | With DMART's [public key](#verifying-dmarts-tokens-in-another-service), which signs nothing; [introspection](#introspection) sees a logout before `exp` |
+| **A service that calls DMART** | Is an [integration record](#integration-records), and gets its bot's token with [`client_credentials`](#a-services-own-token-client_credentials), from a client secret or a key pair |
+| **A service that calls DMART for a user** | Exchanges the user's token for a token naming the service ([token exchange](#acting-for-a-user-token-exchange)) |
+| **A service that calls another service** | Sends a [token for that service alone](#tokens-for-one-service) |
 
 ### Integration records
 
@@ -1105,7 +1073,7 @@ DMART signs its session tokens with each node's own key (see [Keys](/settings#ke
 - `exp` is in the future, and `token_use` is `access`;
 - `sub` is the account.
 
-The usual libraries read a JWKS URL: `Microsoft.IdentityModel` in .NET, `PyJWT`'s `PyJWKClient` in Python, `jose`'s `createRemoteJWKSet` in Node. A token checked by its signature alone stays good until `exp`, after a logout too; [introspection](#introspection) sees one sooner. The provider signs its ID tokens and userinfo tokens with the same key, but DMART takes an RS256 token as a session token only when it is typed `at+jwt` and says `"token_use": "access"`, so neither opens its API. Tokens issued to integration clients, and tokens acting for a user, are RS256 whatever `JWT_SIGNING_ALG` says.
+The usual libraries read a JWKS URL: `Microsoft.IdentityModel` in .NET, `PyJWT`'s `PyJWKClient` in Python, `jose`'s `createRemoteJWKSet` in Node. A token checked by its signature alone stays good until `exp`, after a logout too; [introspection](#introspection) sees one sooner. The provider signs its ID tokens and userinfo tokens with the same key, but DMART takes an RS256 token as a session token only when it is typed `at+jwt` and says `"token_use": "access"`, so neither opens its API. Every token DMART signs is RS256, with a node's key, integration clients' and tokens acting for a user included.
 
 ## Plugin Routes
 
@@ -1164,7 +1132,7 @@ Returns information about active WebSocket connections. Global admins only.
 
 ## Model Context Protocol `/mcp`
 
-DMART ships a built-in **MCP server** (Streamable HTTP transport, spec `2025-03-26`) so AI agents can query and mutate entries as tools. It is **off by default** — set `ENABLE_MCP=true` to expose it; otherwise `/mcp` and the OAuth 2.1 endpoints are unmapped and answer `INVALID_ROUTE` (HTTP 404). All requests are authenticated — the caller's JWT flows through to each tool handler. Sessions are tracked via the `Mcp-Session-Id` header. Pair it with the OAuth 2.1 Authorization Server for automatic client onboarding. Its sign-in form takes a password, then, for an account with a security key or an authenticator app, the key, the app's code or a recovery code, as the OpenID Connect form does, and offers [key-only sign-in](#key-only-sign-in). Accounts of type `admin`, and any account that holds a global admin's grant (the built-in `dmart` included), are refused, one with a key or an app after that step, and `/oauth/token` refuses their codes and refresh tokens (`invalid_grant`); an integration signs in as a `bot` account. `/mcp` takes only an `Authorization: Bearer` token (`401` otherwise). A token from `/oauth/token` works only on `/mcp`, `GET /user/profile` and `POST /user/logout`.
+DMART ships a built-in **MCP server** (Streamable HTTP transport, spec `2025-03-26`) so AI agents can query and mutate entries as tools. It is **off by default** — set `ENABLE_MCP=true` to expose it; otherwise `/mcp` and the OAuth 2.1 endpoints are unmapped and answer `INVALID_ROUTE` (HTTP 404). All requests are authenticated — the caller's JWT flows through to each tool handler. Sessions are tracked via the `Mcp-Session-Id` header. Pair it with the OAuth 2.1 Authorization Server for automatic client onboarding. Its sign-in form takes a password, then, for an account with a security key or an authenticator app, the key, the app's code or a recovery code, as the OpenID Connect form does, and offers [key-only sign-in](#key-only-sign-in). Accounts of type `admin`, and any account that holds a global admin's grant (the built-in `dmart` included), are refused, one with a key or an app after that step, and `/oauth/token` refuses their codes and refresh tokens (`invalid_grant`); an integration signs in as a `bot` account. `/mcp` itself answers `403` to such an account whatever token it brings, a session token from `/user/login` pasted into a client included. It checks on every request, and an open event stream ends within about half a minute of its account becoming one. `/mcp` takes only an `Authorization: Bearer` token (`401` otherwise). A token from `/oauth/token` works only on `/mcp`, `GET /user/profile` and `POST /user/logout`.
 
 - **Discovery.** A request to `/mcp` without a valid token answers `401` with `WWW-Authenticate: Bearer realm="dmart-mcp", resource_metadata="<base>/.well-known/oauth-protected-resource"`, which starts a client's OAuth discovery.
 - **`JWT_ISSUER`.** The base of the `/.well-known/oauth-*` and `/oauth/*` URLs is the first of `JWT_ISSUER`, `OIDC_ISSUER` and `APP_URL` that is an absolute `http(s)` URL, else the request's host. Under a path prefix, set it to the public base URL (e.g. `https://host.example/dmart`). DMART then answers the discovery documents both at their bare names and where RFC 8414 and RFC 9728 put them for an issuer with a path, and where MCP clients look: `/.well-known/oauth-authorization-server/dmart`, and `/.well-known/oauth-protected-resource/dmart/mcp` (or `/dmart`). Any other path after the name is a 404. Every token carries it as `iss`, so changing it invalidates every token already issued.
@@ -1201,7 +1169,7 @@ The MCP server exposes these tools to agents. Every tool runs under the caller's
 | `dmart_read` | Read a single entry (metadata + payload). |
 | `dmart_schema` | Fetch a schema definition for a space/subpath. |
 | `dmart_create` | Create a new entry. `resource_type` must be an entry type: a space, user, role, group, permission or attachment type is refused. |
-| `dmart_update` | Update / patch an existing entry, of an entry type as for `dmart_create`. |
+| `dmart_update` | Update / patch an existing entry, of an entry type as for `dmart_create`. A `revision` in the patch writes only over that revision. |
 | `dmart_delete` | Delete an entry. A client that supports **elicitation**, with its stream open, is always asked to confirm, whatever `confirm` says. Any other client must pass `confirm: true`, or is refused. Folders take an optional `force` flag to cascade-delete non-empty contents. |
 | `dmart_history` | Retrieve the change history of an entry. It needs `view` or `query` on `history` at the entry's folder, as a `history` query does; without it the tool returns no changes. |
 | `dmart_download` | Download the raw payload / attachment of an entry. An attachment the caller may not read answers the tool error `attachment not found`, as a missing one does. |
