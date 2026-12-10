@@ -6,7 +6,7 @@
 dmart [subcommand] [options]
 ```
 
-With no subcommand, `dmart` prints its help; an unknown subcommand exits with status 1. Configuration is resolved once at startup from `$BACKEND_ENV` (or `$DMART_ENV`) → `~/.dmart/config.env` → `/etc/dmart/config.env`, then overlaid with environment variables. A `./config.env` in the current directory is never read. A `$BACKEND_ENV` that names a file DMART may not use (another user may write it, or it cannot be read) stops every subcommand with status 1. A command run after an upgrade, before the upgraded server has started, can fail on a column the release adds; it then says to start the server once or run `dmart migrate`, and to run the command again. It changes no schema itself.
+With no subcommand, `dmart` prints its help; an unknown subcommand exits with status 1. Configuration is resolved once at startup from `$BACKEND_ENV` (or `$DMART_ENV`) → `~/.dmart/config.env` → `/etc/dmart/config.env`, then overlaid with environment variables. A `./config.env` in the current directory is never read. A `$BACKEND_ENV` that names a file DMART may not use (another user may write it, or it cannot be read) stops every subcommand with status 1. A command run after an upgrade, before the upgraded server has started, can fail on a column the release adds; it then says to start the server once or run `dmart migrate`, and to run the command again. On PostgreSQL it changes no schema itself; on SQLite most commands bring the file's tables up to date as they open it.
 
 **Global options** (any subcommand): `--no-color`, or `--color=always|never|auto` (default `auto`: color only on a terminal, and only when `NO_COLOR` is unset).
 
@@ -186,7 +186,7 @@ printf '%s\n' "$BOT_PASSWORD" | sudo dmart passwd sync_bot
 
 Runs the health checks on one space, or on every space when none is named (alias: `health-check`), and prints the number of findings of each check as JSON. They are the checks `GET /managed/health` runs: `orphan_attachments`, `dangling_owner`, `stale_locks`, `missing_payload_body`, `missing_schema_reference`, `misplaced_schema`, `unknown_resource_type`, `folder_content_violations`, `folder_body_schema_violations`, `payload_schema_violations`, `invalid_content_type`, `content_type_body_mismatch`, `media_bytes_mismatch` and `missing_folder`. `hard` and `all` add up to 10 sample paths for each finding.
 
-On the `management` space it also checks the access rows, as `dmart access report` does: `public_broad_grant`, `role_missing_permission`, `permission_missing_space`, `grant_at_space_root`, `empty_subpaths_grant`, `everyone_grant_in_management`, `management_admin_only` and `broad_user_read` (see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)). With `hard`, each role `management_admin_only` names also says how many accounts not of type `admin` hold it, by account type: counts, no names.
+On the `management` space it also checks the access rows, as `dmart access report` does: `public_broad_grant`, `role_missing_permission`, `permission_missing_space`, `grant_at_space_root`, `empty_subpaths_grant`, `everyone_grant_in_management`, `management_admin_only` and `broad_user_read` (see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)). `management_admin_only` names a role only when an account it limits holds it: one not of type `admin`, not exempt and not the built-in `dmart`. With `hard`, it says how many hold each, by account type, deactivated accounts apart: counts, no names. The `management` check also counts, once for the whole instance, records no space's own checks see: `records_in_missing_space` (entries, attachments, histories and locks of a space that no longer exists) and `access_records_outside_management` (users, roles, permissions and groups outside management), which [`prune-stray-records`](#27-prune-stray-records) removes. It reads only columns older releases have, so `dmart` can check an older release's database before the upgrade. On PostgreSQL that changes nothing; on SQLite, opening the file brings its tables up to date, so check a copy.
 
 A space's checks stop after five minutes, and a statement of the schema, content-type, media or folder checks after two; a space cut off prints an `error` in place of its counts. Rows are checked as they are read, so memory use follows the largest row rather than the size of the space. On a large space the check is still a long read, which on PostgreSQL holds back vacuum, so run it off-peak. `GET /managed/health` runs the same checks within `REQUEST_TIMEOUT`.
 
@@ -399,7 +399,7 @@ dmart help
 
 ### 22. access report
 
-Prints what this instance grants, as JSON with sorted keys and sorted lists: the settings that decide who may sign up or sign in and what the public reaches (no secret shown), the permissions anonymous callers and every signed-in account reach, each role, permission and group with a checksum of its access fields, each space, and the warnings `dmart check management` counts. It reads the access rows and the spaces, and no user but `anonymous`. [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants) describes each part.
+Prints what this instance grants, as JSON with sorted keys and sorted lists: the settings that decide who may sign up or sign in and what the public reaches (no secret shown), the permissions anonymous callers and every signed-in account reach, each role, permission and group with a checksum of its access fields, each space, and the warnings of the access checks `dmart check management` runs, where `management_admin_only` lists every role it covers, held or not. It reads the access rows and the spaces, and no user but `anonymous`. [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants) describes each part.
 
 `--compare <saved.json>` checks the instance against a report you saved and reviewed. It lists each setting that changed and each role, permission, group or space added, removed or changed (naming the fields), and exits with status 1 when anything changed, 0 with `No changes.` otherwise, and 2 when it cannot read the saved report. A saved report reformatted by `jq` still compares. `GET /info/access` (global admins) returns the same report from a running server.
 
@@ -445,4 +445,15 @@ dmart index add payload.body.created_at_epoch
 dmart index add payload.body.due_date --text
 dmart index list
 dmart index drop payload.body.created_at_epoch
+```
+
+### 27. prune-stray-records
+
+Deletes records no request reaches: the entries, attachments, histories and locks of a space that no longer exists, and roles, permissions and groups outside the `management` space. [`check management`](#9-check) counts them as `records_in_missing_space` and `access_records_outside_management`. They come from older installs or from edits in the database; deleting a space removes its own records. Roles and permissions are looked up by name whatever their space, so a stray permission a role names still grants.
+
+It keeps, and names, what removing would change someone's access through: a stray role an account holds, a stray group with members, and a stray permission a role that stays names. It also keeps users outside `management`, which are accounts. Take those off by hand, then prune again. The rest goes in one transaction: a tombstone for each deleted row, locks aside, so incremental Parquet exports learn of the deletion, then the rows; when a role, permission or group goes, the cached permissions are cleared and every node reloads them. `--space <name>` limits it to the records naming that space; `--dry-run` prints what it would delete, by table and space, and changes nothing.
+
+```
+dmart prune-stray-records --dry-run
+dmart prune-stray-records --space old_space
 ```
