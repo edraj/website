@@ -184,9 +184,9 @@ printf '%s\n' "$BOT_PASSWORD" | sudo dmart passwd sync_bot
 
 ### 9. check
 
-Runs the health checks on one space, or on every space when none is named (alias: `health-check`), and prints the number of findings of each check as JSON. They are the checks `GET /managed/health` runs: `orphan_attachments`, `dangling_owner`, `stale_locks`, `missing_payload_body`, `missing_schema_reference`, `misplaced_schema`, `unknown_resource_type`, `folder_content_violations`, `folder_body_schema_violations`, `payload_schema_violations`, `invalid_content_type`, `content_type_body_mismatch`, `media_bytes_mismatch` and `missing_folder`. `hard` and `all` add up to 10 sample paths for each finding.
+Runs the health checks on one space, or on every space when none is named (alias: `health-check`), and prints the number of findings of each check as JSON. They are the checks `GET /managed/health` runs: `orphan_attachments`, `dangling_owner`, `stale_locks`, `missing_payload_body`, `missing_schema_reference`, `misplaced_schema`, `unknown_resource_type`, `folder_content_violations`, `folder_body_schema_violations`, `payload_schema_violations`, `invalid_content_type`, `content_type_body_mismatch`, `media_bytes_mismatch`, `missing_folder` and `stale_query_policies`. `hard` and `all` add up to 10 sample paths for each finding. `stale_query_policies` counts the rows whose stored `query_policies` differ from what DMART writes for them, after a change made in SQL: the space's entries and its own row, and on `management` every user, role, permission and group. Listings still treat such a row as it was; [`update_query_policies --all-tables`](#12-update_query_policies) rewrites them.
 
-On the `management` space it also checks the access rows, as `dmart access report` does: `public_broad_grant`, `role_missing_permission`, `permission_missing_space`, `grant_at_space_root`, `empty_subpaths_grant`, `everyone_grant_in_management`, `management_admin_only` and `broad_user_read` (see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)). `management_admin_only` names a role only when an account it limits holds it: one not of type `admin`, not exempt and not the built-in `dmart`. With `hard`, it says how many hold each, by account type, deactivated accounts apart: counts, no names. The `management` check also counts, once for the whole instance, records no space's own checks see: `records_in_missing_space` (entries, attachments, histories and locks of a space that no longer exists) and `access_records_outside_management` (users, roles, permissions and groups outside management), which [`prune-stray-records`](#27-prune-stray-records) removes. It reads only columns older releases have, so `dmart` can check an older release's database before the upgrade. On PostgreSQL that changes nothing; on SQLite, opening the file brings its tables up to date, so check a copy.
+On the `management` space it also checks the access rows, as `dmart access report` does: `public_broad_grant`, `role_missing_permission`, `permission_missing_space`, `grant_at_space_root`, `empty_subpaths_grant`, `everyone_grant_in_management`, `management_admin_only` and `broad_user_read` (see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)), and, with `ACCESS_TESTS` set, `access_test_failed` (see [Testing Access](/access-control#testing-access)). `management_admin_only` names a role only when an account it limits holds it: one not of type `admin`, not exempt and not the built-in `dmart`. With `hard`, it says how many hold each, by account type, deactivated accounts apart: counts, no names. The `management` check also counts, once for the whole instance, records no space's own checks see: `records_in_missing_space` (entries, attachments, histories and locks of a space that no longer exists) and `access_records_outside_management` (users, roles, permissions and groups outside management), which [`prune-stray-records`](#27-prune-stray-records) removes. It reads only columns older releases have, so `dmart` can check an older release's database before the upgrade. On PostgreSQL that changes nothing; on SQLite, opening the file brings its tables up to date, so check a copy.
 
 A space's checks stop after five minutes, and a statement of the schema, content-type, media or folder checks after two; a space cut off prints an `error` in place of its counts. Rows are checked as they are read, so memory use follows the largest row rather than the size of the space. On a large space the check is still a long read, which on PostgreSQL holds back vacuum, so run it off-peak. `GET /managed/health` runs the same checks within `REQUEST_TIMEOUT`.
 
@@ -229,7 +229,7 @@ dmart fix-folder-rendering school --apply
 
 ### 12. update_query_policies
 
-Recomputes `query_policies` and updates rows whose stored value drifted (e.g. owner / is_active changed outside the write path). Entries only, unless `--all-tables` is given. With `--all-tables` it also marks as done the rewrite the server otherwise runs in the background after an upgrade that changes these values, so a large instance can do that work in a maintenance window instead.
+Recomputes `query_policies` and updates rows whose stored value drifted (e.g. owner / is_active changed outside the write path). Entries only, unless `--all-tables` is given. Listings match these values, not the columns they were made from, so a row changed in SQL lists as it did before the change until this runs: run it with `--all-tables` after any repair in SQL. [`dmart check`](#9-check) counts such rows as `stale_query_policies`. With `--all-tables` it also marks as done the rewrite the server otherwise runs in the background after an upgrade that changes these values, so a large instance can do that work in a maintenance window instead.
 
 That record is a `query_policies_v3` row in the `maintenance_runs` table. After rolling back and upgrading again, or restoring a database taken before the upgrade, it no longer holds: delete that row so the next start redoes the rewrite, or run `dmart update_query_policies --all-tables`.
 
@@ -397,7 +397,7 @@ Prints the list of available subcommands. Also `-h` / `--help`.
 dmart help
 ```
 
-### 22. access report
+### 22. access report, explain and test
 
 Prints what this instance grants, as JSON with sorted keys and sorted lists: the settings that decide who may sign up or sign in and what the public reaches (no secret shown), the permissions anonymous callers and every signed-in account reach, each role, permission and group with a checksum of its access fields, each space, and the warnings of the access checks `dmart check management` runs, where `management_admin_only` lists every role it covers, held or not. It reads the access rows and the spaces, and no user but `anonymous`. [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants) describes each part.
 
@@ -406,6 +406,13 @@ Prints what this instance grants, as JSON with sorted keys and sorted lists: the
 ```
 dmart access report > access-baseline.json
 dmart access report --compare access-baseline.json
+```
+
+`dmart access explain <actor> <action> <space> <subpath> [<shortname>] [--type <resource_type>]` answers whether the account may do that, with the check the API makes, and shows why: the record's ACL entry, the conditions it meets, and each grant with its role. `dmart access test <file or folder>...` runs access tests, JSON files of who may and may not do what, and exits 1 when one misses. Both only read. See [Testing Access](/access-control#testing-access).
+
+```
+dmart access explain alice update shop /orders order_17
+dmart access test packs/shop/access-tests/
 ```
 
 ### 23. prune-login-histories

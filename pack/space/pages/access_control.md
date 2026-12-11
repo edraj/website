@@ -61,7 +61,7 @@ Before evaluating roles, the system checks if the specific resource instance has
 
 - **Note:** ACLs are checked _before_ Roles, so a `denied` entry overrides any role. Only a global admin is exempt from a deny, so whoever writes an ACL cannot shut one out. A write a deny refuses answers as one of a record that is not there wherever the record's address alone would admit it and the caller cannot read the record; a caller that can read it is refused `NOT_ALLOWED` (see [What a Refusal Says](#what-a-refusal-says)).
 
-- **Listings:** A deny of `query` or `view` also keeps the record out of listings: query pages and totals, counters, tags, aggregations, joins, CSV and ZIP / Parquet exports, live notifications, and the attachments and history that hang off it.
+- **Listings:** A deny of `query` or `view` also keeps the record out of listings: query pages and totals, counters, tags, aggregations, joins, CSV and ZIP / Parquet exports, live notifications, and the attachments and history that hang off it. An allow of `query` lists the record past the grants' types, conditions and row filters, in a folder where one of the caller's grants lets it list at all. In a folder where none does, a record shared by ACL opens by name only.
 
 - **Writing an ACL:** An entry's ACL is set when it is created, or later with an `update_acl` request, which needs `update` on the entry. It may hand out only what its writer holds: granting a user an action, or placing or lifting a deny, needs the writer to hold that action on the record through its roles, on a grant with no field limits or row filter. A writer the ACL itself denies an action can neither grant that action nor lift the deny. A global admin may write any ACL.
 
@@ -113,7 +113,7 @@ For a folder record, the folder's own name joins the walk: the `subfolder` recor
 
 - `__all_spaces__` — As a `subpaths` key, grants access across all spaces.
 
-- `__all_subpaths__` — As a whole subpath, grants access to any subpath. It also stands for one segment: each step of the walk is also tried with its second-to-last segment replaced by `__all_subpaths__`, so `people/__all_subpaths__/protected` covers `people/<any one name>/protected` and everything below it.
+- `__all_subpaths__` — As a whole subpath, grants access to any subpath. It also stands for one segment: each step of the walk is also tried with its second-to-last segment replaced by `__all_subpaths__`, so `people/__all_subpaths__/protected` covers `people/<any one name>/protected` and everything below it, in listings as in reads.
 
 - `__current_user__` — Inside a subpath, stands for the caller's shortname (for example `people/__current_user__/protected`).
 
@@ -243,7 +243,7 @@ A permission's `filter_fields_values` is a search, written in the [query syntax]
 
 - **Folders and spaces** are not held to a row filter. A filter narrows the records in a folder, and the folder is their container.
 
-- **An ACL allow** on a record admits it whatever the filters say.
+- **An ACL allow** on a record admits it whatever the filters say, in a listing too: a record whose ACL lets the caller `query` it passes them, as [`@acl_allows`](/query-search#acl_allows) does, in a folder the caller may list.
 
 ### Naming the Caller in a Filter
 
@@ -328,9 +328,33 @@ dmart access report --compare access-approved.json
 | `role_missing_permission` | A role naming a permission that does not exist. |
 | `permission_missing_space` | A permission naming a space that does not exist. |
 | `grant_at_space_root` | An active grant at a space's root, which lists the whole space. |
+| `access_test_failed` | With `ACCESS_TESTS` set, an assertion of the access tests it names that does not hold, or a file there that cannot be read (see [Testing Access](#testing-access)). |
 | `empty_subpaths_grant` | An active grant with an empty subpath list for a space, which reaches nothing. |
 
 The `management` check also counts, once for the instance, records no request reaches, which `dmart access report` leaves out: `records_in_missing_space`, the entries, attachments, histories and locks of a space that no longer exists, and `access_records_outside_management`, the users, roles, permissions and groups whose space is not `management`. Roles and permissions are looked up by name whatever their space, so a stray permission a role names still grants. [`dmart prune-stray-records`](/cli#27-prune-stray-records) removes the ones nothing uses.
+
+### Testing Access
+
+`dmart access explain` says whether an account may do something, and why:
+
+```bash
+dmart access explain alice update shop /orders order_17
+dmart access explain anonymous query shop /orders
+```
+
+It takes the actor (`anonymous` for the public), the action, the space and the subpath, then optionally a record's shortname and `--type <resource_type>` (by default the record's own type, or `content`). Its first line is the answer, `ALLOWED` or `REFUSED`, from the check the API itself makes: a read of the record by name, an update or delete of the stored record, another action on it, a create at a free address, or a listing of the folder. Below it is the working: the record's ACL entry for the actor, whether the actor is a global admin, which conditions the record meets for it, and each grant the actor holds, with the role that brings it and what it does there.
+
+An access test states such answers in advance. It is a JSON file holding a list of assertions, or an object holding the list under `assertions`:
+
+```json
+{"assertions": [
+  {"name": "clerks read orders", "actor": "alice", "action": "view",
+   "space_name": "shop", "subpath": "/orders", "shortname": "order_17", "expect": "allow"},
+  {"actor": "anonymous", "action": "query", "space_name": "shop", "subpath": "/orders", "expect": "deny"}
+]}
+```
+
+Each assertion names the `action`, the `space_name` and `expect` (`allow` or `deny`), and may name the `actor` (`anonymous` when left out), the `subpath` (`/`), a `shortname`, a `resource_type` and a `name`. `dmart access test <file or folder>...` runs the files, and every `*.json` file in a folder, in name order. It prints each miss with its working, and exits 1 when one misses, 0 when all hold and 2 when it cannot read a file. With `ACCESS_TESTS` naming files or folders, the `management` space's health check (`dmart check management` and `GET /managed/health/{type}/management`) runs them too, and counts each miss, and each file it cannot read, as `access_test_failed`. A pack can ship a test beside its space, so a change to the roles that opens or closes something the pack relies on shows before it reaches production.
 
 ## Permission Examples
 
