@@ -813,7 +813,7 @@ It runs where saved queries run, `/managed/execute/query/{space}`, [`/public/exe
 
 Endpoints for unauthenticated or public access (if configured).
 
-**No account names.** A `/public` answer leaves out `owner_shortname`, an account's sign-in name, at every depth outside a payload: in query records, their attachments, joins, history diffs and a lock's holder, in an entry read, and in what a `jq_filter` sees. A public aggregation that names it is refused (`INVALID_DATA`); a search or sort may still name it. `PUBLIC_SHOWS_OWNER=true` keeps it (see [Settings](/settings)).
+**No account names.** A `/public` answer leaves out `owner_shortname`, an account's sign-in name, at every depth outside a payload: in query records, their attachments, joins, history diffs and a lock's holder, in an entry read, in what a `jq_filter` sees, and in the folder tables a saved SQL query reads, whose `owner_shortname` column is empty. A public aggregation that names it is refused (`INVALID_DATA`); a search or sort may still name it. `PUBLIC_SHOWS_OWNER=true` keeps it (see [Settings](/settings)).
 
 POST `/public/query`
 
@@ -852,7 +852,7 @@ Runs a saved query task (see `/managed/execute`) as the anonymous user, who only
 - **`limit`, `offset`, `from_date` and `to_date`** must be a whole number of at least 1, a whole number of at least 0, and dates. A `limit` above the saved query's own is cut to it, and a date range the saved query fixes may only be narrowed. Anything else is refused. A stored search with no parameters runs as it is.
 - **A refused call** answers as a saved query that is not there: `SHORTNAME_DOES_NOT_EXIST` (404), "task not found", as does every other failure to load the task here.
 
-A [saved SQL query](#sql-over-sqlite-datasets) runs here as the anonymous user, over the datasets anonymous may download, and binds the caller's values, so the `$parameter` rules above do not apply to it. A saved query that cannot be loaded still answers "task not found"; a failure of its SQL answers as on `/managed/data-asset/query`. Publishing one means granting anonymous read on it and on its datasets.
+A [saved SQL query](#sql-over-sqlite-datasets) runs here as the anonymous user, over the datasets anonymous may download, and binds the caller's values, so the `$parameter` rules above do not apply to it. A folder table it reads holds each record's `owner_shortname` empty, whatever the SQL calls the column, unless `PUBLIC_SHOWS_OWNER=true`. A saved query that cannot be loaded still answers "task not found"; a failure of its SQL answers as on `/managed/data-asset/query`. Publishing one means granting anonymous read on it and on its datasets.
 
 This narrows only the saved query. `/public/query` still lists and searches any folder where the anonymous user holds `query`, so a saved query does not limit what anonymous callers can read.
 
