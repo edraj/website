@@ -229,7 +229,7 @@ var entry = await adapter.LoadAsync("products", "/catalog", "widget_42",
 - **Deletes and moves carry what hangs off the record,** in one transaction and in the system context too: a delete takes the record's attachments, history and lock, a move carries them, and a folder's delete or move takes everything beneath it.
 - **Tickets.** A ticket created on, or put on, a workflow starts at the workflow's initial state for the creator's roles, chosen as on the server (see [Tickets](/tickets)); with none the creator may take, it is refused with `NOT_ALLOWED`.
 - **Relationships.** Every target a create names, or an update adds, must be a record the caller may read: an entry, or a user, role, group, permission or space, looked up in its own table and judged at its place in management (a space at its own root). A global admin reads every target that exists.
-- **Locks and history.** The anonymous actor takes no lock and releases none, nor does a deactivated or deleted account, and `AppendHistoryAsync` takes `update` on the record.
+- **Locks and history.** The anonymous actor takes no lock and releases none, nor does a deactivated or deleted account, and `AppendHistoryAsync` takes `update` on the record. The row it appends records the revision the record holds, as the server's history rows do.
 
 What each refusal throws:
 

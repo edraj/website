@@ -313,6 +313,14 @@ These set how new hashes are made. A stored hash keeps its own parameters, so ch
 | `ADMIN_EMAIL` | Email seeded for the `dmart` admin on first boot only | `""` |
 | `ADMIN_PASSWORD` | First-boot admin password. Intentionally omitted from `config.env`; the recommended flow is `dmart passwd dmart` once the server has first started, which prompts for the password. Honoured via `Dmart__AdminPassword` if provided. | `""` (unset) |
 
+### Plugins, Public Answers and Access Tests
+
+| Setting | Description | Default |
+|---|---|---|
+| `PLUGIN_SANDBOX` | The fence each subprocess plugin starts in (see [The fence](/plugins#the-fence-plugin_sandbox)). `auto`: where bubblewrap works, a plugin cannot read `config.env`, `KEYS_DIR`, the SQLite files or `OIDC_CLIENTS_FILE`, reach PostgreSQL's local socket or see DMART's processes; where it does not, plugins run unfenced, and `PLUGIN_SANDBOX_UNAVAILABLE` is logged at start. `required`: a plugin that cannot be fenced does not load. `off`: plugins run as DMART's account with nothing hidden. Any other value is read as `required`, with a warning. | `auto` |
+| `PUBLIC_SHOWS_OWNER` | Keep each record's `owner_shortname` in `/public` answers. Off, they leave it out at every depth outside a payload, and a public aggregation that names it is refused (`INVALID_DATA`): an account's shortname is what it signs in with. | `false` |
+| `ACCESS_TESTS` | Comma-separated access test files, or folders of `*.json` files, that the `management` space's health check runs; each miss, and each file it cannot read, is an `access_test_failed` finding (see [Testing Access](/access-control#testing-access)). | `""` |
+
 ## Email & Notifications
 
 Email and SMS each have an on/off switch, `IS_SMTP_ENABLED` and `IS_SMPP_ENABLED`. Left unset, a channel is on exactly when it has a real gateway. A channel that is off sends nothing, mocked or not, and logs no code, while the request still succeeds, so a code sent over it reaches nobody. Startup names a gateway or a mock that an off channel ignores.

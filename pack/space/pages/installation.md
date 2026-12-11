@@ -69,7 +69,8 @@ Then open `http://localhost:8282/cxb/` on the host and sign in as `dmart`. The p
 - **User:** runs as the `dmart` system user, with `WorkingDirectory=/var/lib/dmart` and `BACKEND_ENV=/etc/dmart/config.env`.
 - **Logs:** go to journald (`journalctl -u dmart -f`). On Alpine, OpenRC runs `/etc/init.d/dmart` and logs to `/var/log/dmart/dmart.log`.
 - **Restarts:** `Restart=on-failure`, after 5 seconds.
-- **Hardening:** its data directories are 0700, and it runs with no capabilities, so an LDAP port below 1024 needs a drop-in with `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
+- **Hardening:** its data directories are 0700, and it runs with no capabilities, so an LDAP port below 1024 needs a drop-in with `AmbientCapabilities=CAP_NET_BIND_SERVICE`. It may create only the user, mount, PID, IPC and UTS namespaces, which bubblewrap needs to fence subprocess plugins (`RestrictNamespaces=user mnt pid ipc uts`), and sets neither `ProtectKernelTunables=` nor `ProtectKernelLogs=`, under which the kernel refuses a plugin its own `/proc`. A drop-in that sets any of these leaves plugins unfenced.
+- **Plugins:** the RPM and deb recommend `bubblewrap`, which fences each subprocess plugin off from `config.env`, the signing keys and the database (see [The fence](/plugins#the-fence-plugin_sandbox)); on Alpine, `apk add bubblewrap`.
 - **Changes:** an upgrade replaces the unit file, so change it with a drop-in (`sudo systemctl edit dmart`). For example, to serve a CXB config:
 
   ```ini
@@ -94,6 +95,7 @@ podman exec -u dmart -it dmart dmart passwd dmart   # once it is up: its first s
 - **First run:** writes `DATABASE_DRIVER=sqlite`, `SQLITE_PATH` and `SPACES_FOLDER` inside the data directory; DMART makes its signing key in `keys/` there. It also sets `IS_SMPP_ENABLED=true`, `MOCK_SMPP_API=true` and `MOCK_SMPP_LOG_OTP=false`: SMS codes are not sent, and are logged as `[redacted]`. Start the first run with `-e MOCK_SMPP_LOG_OTP=true` to read them in `podman logs <container>`. For real delivery, set `SEND_SMS_OTP_API` and `SMPP_AUTH_KEY` and turn the mock off (`MOCK_SMPP_API=false`).
 - **Admin password:** the `dmart` admin has none until you run `dmart passwd dmart` in the container, as above. Do it before the container is reachable.
 - **PostgreSQL:** `config.env` pins the driver, so to move to PostgreSQL change the `DATABASE_DRIVER` line to `postgresql` as well as adding `DATABASE_HOST`, `DATABASE_NAME`, `DATABASE_USERNAME` and `DATABASE_PASSWORD`.
+- **Plugins:** the image holds no bubblewrap, so subprocess plugins run in it unfenced, and DMART logs `PLUGIN_SANDBOX_UNAVAILABLE` at start (see [The fence](/plugins#the-fence-plugin_sandbox)).
 - **Tags:** `latest` and `<version>` cover amd64 and arm64; `<version>-amd64` and `<version>-arm64` name one architecture.
 
 ## Release files
