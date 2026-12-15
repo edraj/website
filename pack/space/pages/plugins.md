@@ -96,7 +96,7 @@ Some filters never fire:
 
 API plugins ignore `filters`: their routes are mounted whenever `is_active` is true.
 
-These codes in the log mark a plugin that did not load or run: `PLUGIN_INVALID` (a hook without `filters` or `listen_time`), `PLUGIN_UNKNOWN` (a config with no plugin behind it), `PLUGIN_ERROR` (a config that does not parse, or a hook that failed), `NATIVE_PLUGIN_LOAD_FAILED` (a subprocess plugin that did not start) and `SUBPROCESS_PLUGIN_TIMEOUT` (a plugin silent for 30 seconds). A `before` hook's refusal is logged at Warning as `PLUGIN_REFUSED`, with the plugin, the action and its reason. What the scan says about each subprocess plugin at start reaches the log too, once it is up: at Warning, `SUBPROCESS_PLUGIN_NO_CAPABILITIES`, `SUBPROCESS_PLUGIN_CONFIG_UNREADABLE`, `SUBPROCESS_PLUGIN_ANONYMOUS_ROUTE`, `SUBPROCESS_PLUGIN_ALLOW_SIGN_IN` and `PLUGIN_SANDBOX_UNAVAILABLE`, among others; at Information, `SUBPROCESS_PLUGIN_REGISTERED` and `SUBPROCESS_PLUGIN_SKIPPED`.
+These codes in the log mark a plugin that did not load or run: `PLUGIN_INVALID` (a hook without `filters` or `listen_time`), `PLUGIN_UNKNOWN` (a config with no plugin behind it), `PLUGIN_ERROR` (a config that does not parse, or a hook that failed), `NATIVE_PLUGIN_LOAD_FAILED` (a subprocess plugin that did not start) and `SUBPROCESS_PLUGIN_TIMEOUT` (a plugin silent for 30 seconds). A `before` hook's refusal is logged at Warning as `PLUGIN_REFUSED`, with the plugin, the action and its reason. What the scan says about each subprocess plugin at start reaches the log too, once it is up: at Warning, `SUBPROCESS_PLUGIN_NO_CAPABILITIES`, `SUBPROCESS_PLUGIN_CONFIG_UNREADABLE`, `SUBPROCESS_PLUGIN_ANONYMOUS_ROUTE`, `SUBPROCESS_PLUGIN_ALLOW_SIGN_IN`, `PLUGIN_SANDBOX_UNAVAILABLE` and `PLUGIN_SANDBOX_USERNS_ALLOWED`, among others; at Information, `SUBPROCESS_PLUGIN_REGISTERED`, `SUBPROCESS_PLUGIN_SKIPPED` and `PLUGIN_SANDBOX`.
 
 ### After-Hook Delivery
 
@@ -191,11 +191,13 @@ DMART loads no in-process shared-library plugins (`.so` / `.dylib` / `.dll`): a 
 
 #### The fence: `PLUGIN_SANDBOX`
 
-A subprocess plugin runs as the account DMART runs as. With `PLUGIN_SANDBOX=auto`, the default, and bubblewrap installed (the `bubblewrap` package, which the RPM and deb recommend; on Alpine, `apk add bubblewrap`), each plugin process starts in its own user, mount, PID, IPC and UTS namespaces, as that same account:
+A subprocess plugin runs as the account DMART runs as. With `PLUGIN_SANDBOX=auto`, the default, and bubblewrap installed (the `bubblewrap` package, which the RPM requires and the deb recommends; on Alpine, `apk add bubblewrap`), each plugin process starts in its own user, mount, PID, IPC and UTS namespaces, as that same account:
 
 - **It keeps** the file system as it is, writable where DMART's account may write, so it keeps its own files, and the network, so it still reaches DMART and the services it calls.
-- **It cannot read** any `config.env` DMART may read, `KEYS_DIR`, the SQLite database and its companion files, or `OIDC_CLIENTS_FILE`, nor reach PostgreSQL's local socket, through which it could sign in to the database as DMART's account.
+- **It cannot read** any `config.env` DMART may read, `KEYS_DIR`, the key files set outside it (`OIDC_SIGNING_KEY_FILE`, `OIDC_SIGNING_KEY_PREVIOUS_FILE` and `LDAP_TLS_KEY_FILE`), the SQLite database and its companion files, or `OIDC_CLIENTS_FILE`, nor reach PostgreSQL's local socket, through which it could sign in to the database as DMART's account.
 - **It sees** its own `/proc`, `/dev` and empty `/tmp`, not DMART's processes, may not make user namespaces of its own, and ends when DMART does.
+
+A bubblewrap older than 0.8.0, such as EL9's 0.6.3, cannot keep a plugin from making user namespaces of its own. DMART fences with it all the same and logs `PLUGIN_SANDBOX_USERNS_ALLOWED` once at start: such a namespace brings more of the kernel within the plugin's reach, but not what the fence hides, since the kernel locks the mounts a new namespace inherits. Where the fence works, the start-up log names the bubblewrap that fences, its version and path, in a `PLUGIN_SANDBOX` line, and `PLUGIN_SANDBOX_UNAVAILABLE` names the one that failed.
 
 Whether bubblewrap works is tried once, at start. Where it does not (not installed, or namespaces forbidden, as in many containers and under a unit that sets `RestrictNamespaces=true`), `auto` runs plugins unfenced and logs `PLUGIN_SANDBOX_UNAVAILABLE` once, with the reason; `required` loads none of them, each a load failure listed on `GET /info/plugins`; `off` never fences. The packaged unit allows the namespaces this needs (see [The packaged service](/installation#the-packaged-service)); the container image holds no bubblewrap.
 

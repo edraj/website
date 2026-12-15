@@ -57,7 +57,9 @@ A workflow is _not_ code. It is a `content` entry (resource type `content`) stor
 
 **states[]** The list of states. Each has a machine `state` key, an optional display `name`, an optional `is_open`, and a `next` array of outgoing transitions. A state with _no_ `next` is terminal (closed). A state with `"is_open": false` is closed too, though its transitions can still move a ticket on (see [Reopening a closed ticket](#reopening-a-closed-ticket)).
 
-**next[] transition** An `action` (the verb the caller invokes), a target `state` (the engine also accepts `to` for back-compat), an optional `roles` gate, and an optional `resolution_required` flag.
+**next[] transition** An `action` (the verb the caller invokes), a target `state` (the engine also accepts `to` for back-compat), an optional `roles` gate, an optional `resolution_required` flag, and an optional `human_only` flag.
+
+**`"human_only": true`** keeps a step for people. A `bot` account is refused it, and through MCP, `dmart_progress` takes it only when the person confirms it in their own client; without that answer, or when the person declines, it is refused. The refusal is `NOT_ALLOWED`, naming the step's roles when it has any, in its message and in `error.info[0].roles`, so an agent can say who takes it. A person takes it through `/managed/progress-ticket` as any other step.
 
 **resolutions[]** Optional per-state catalogue of resolution reasons (each a `key` plus localized labels). Presentational: the server does not check a resolution against it. The admin UI's ticket form offers the resolutions of the state a transition leads to.
 
