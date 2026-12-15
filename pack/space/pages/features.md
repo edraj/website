@@ -14,7 +14,7 @@ DMART treats data as a first-class citizen, moving beyond traditional database c
 
 **Hierarchical** Organize data into intuitive Spaces and Subpaths, similar to a file system.
 
-**Catalogs** In the catalog app, a folder opens as a table, cards, a board, a calendar, a gallery or a graph, with fields its editors choose on a Fields page and readers filter and sort by. New catalog sets up a space in four steps, from a template or blank, with sample rows or a CSV file. Items link to one another and open beside their folder, a catalog's Markdown pages show live tiles, charts and tables read from its folders, and its meetings keep their action items (see [Catalog folder pages](/folders#catalog-folder-pages)).
+**Catalogs** In the catalog app, a folder opens as a table, cards, a board, a calendar, a gallery or a graph, with fields its editors choose on a Fields page and readers filter and sort by. New catalog sets up a space in four steps, from a template or blank, with sample rows or a CSV file. Items link to one another and open beside their folder, a catalog's Markdown pages show live tiles, charts and tables read from its folders, and charts of its [metrics](/api-docs#metrics), and nest under one another as a knowledge base, and its meetings keep their action items (see [Catalog folder pages](/folders#catalog-folder-pages)).
 
 **Multilingual** Display names and descriptions are kept side by side in any of 28 languages, from Arabic, English and Kurdish to Chinese and Syriac.
 
@@ -109,7 +109,7 @@ sequenceDiagram
 
 - **Comparing Packs With an Instance:** `packs/diff.sh` compares packs with a live instance and changes nothing. It reports each row a pack ships as the same, differing (the fields are named, not their values), changed on the instance, or missing, counts the records beyond the pack in each folder, and exits 1 on any difference. It reads by folder and shortname, never walks a space and never reads a user, so it is safe against production. It signs in as `dmart` unless `--admin` names another account, which must be of type `admin` or exempt to see management's roles and permissions (see [The Management Space](/access-control#the-management-space)).
 
-- **AI Agents (MCP):** An optional MCP server lets AI agents query, read and write entries as a signed-in DMART user, within that user's permissions.
+- **AI Agents (MCP):** An optional MCP server lets AI agents query, read and write entries, take workflow steps, attach comments and files, run saved queries and metrics, and map a space in one call, as a signed-in DMART user, within that user's permissions. A workflow step marked `human_only` waits for the person to confirm it, and every call can be logged on the user's record.
 
 - **MCP Clients Learn DMART From the Server:** The MCP server's `initialize` answer carries short instructions for the model, and DMART's agent skill is served as resources, `dmart://skill/SKILL.md` and `dmart://skill/references/<page>.md`. The skill is embedded in the binary, built for the release that serves it, so it needs no network.
 

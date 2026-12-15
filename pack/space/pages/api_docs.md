@@ -809,6 +809,47 @@ Describes one dataset, named and checked as in a query: `attributes.tables` list
 
 It runs where saved queries run, `/managed/execute/query/{space}`, [`/public/execute/query/{space}`](#public-access-public) and `/managed/csv/{space}`, sent as `{"resource_type": "content", "subpath": "/queries", "shortname": "by_region", "attributes": {"region": "north"}}` or as `{"shortname", "subpath", "query_overrides"}`. The request's attributes fill the parameters over the body's `params`, and a numeric `limit` among them caps the rows. Every value is bound, so a caller, anonymous included, only fills in values: a value that reads like SQL is just text the query compares. It runs as its caller, who needs read access to the saved query and to every dataset it names, and answers as `/managed/data-asset/query` does. DMART needs no `sql_query` schema: a name with no schema in the space's `/schema` folder is saved unchecked, so a space adds one only to check its saved queries.
 
+### Metrics
+
+A metric is one agreed definition of a number, so that a report, a person and an agent answering "how many" count the same thing. It is a `content` entry whose payload schema is `metric`; its names are the entry's `displayname` and `description`, and its body says what it counts:
+
+```json
+{
+  "folder": "/support/tickets",
+  "filter": "@payload.body.status:open",
+  "schema": "ticket",
+  "measure": { "aggregate": "count" },
+  "dimensions": [
+    { "name": "priority", "field": "payload.body.priority" },
+    { "name": "created", "field": "created_at", "date": true }
+  ],
+  "unit": "tickets"
+}
+```
+
+| Key | |
+|---|---|
+| `folder` | Required. The subpath of the entries it counts, in the metric's own space. Subfolders count too unless `exact_subpath` is `true`. |
+| `filter` | A search that narrows them. |
+| `schema`, `resource_types` | Only entries with this payload schema, or of these types. |
+| `measure` | Required. `aggregate` is `count`, `count_distinct`, `sum`, `avg`, `min` or `max`; all but `count` take a `field`. |
+| `dimensions` | What it may be cut by: a `name` (letters, digits and `_`, not `value`) and a `field`, a column or a payload path. `"date": true` makes it a date, cut by a period. |
+| `unit`, `limit` | A unit for the answer; the most groups returned (1,000 when not given). |
+
+It runs where saved queries run, `/managed/execute/query/{space}`, `/public/execute/query/{space}`, `/managed/csv/{space}` and MCP's `dmart_execute`, with the cut in the request's attributes:
+
+```json
+{ "resource_type": "content", "subpath": "/metrics", "shortname": "open_tickets",
+  "attributes": { "by": ["created:week", "priority"], "where": { "priority": "high|urgent" },
+                  "from_date": "2026-11-01", "limit": 100 } }
+```
+
+- `by`: dimension names, as a list or one comma-separated string. A date dimension takes a period, `name:day`, `week`, `month` or `year`, month when none is given. With no `by`, the answer is one row.
+- `where`: a value per dimension, or several joined by `|`. A value must be plain (letters, digits, `_`, `-` and `.`), so it cannot add search terms. A date dimension is narrowed with `from_date` and `to_date` instead.
+- `limit`: the most groups. An anonymous caller can lower it, not raise it.
+
+It is one aggregation, run as the caller: every permission and row filter applies, and a caller who may read the metric but not its folder counts nothing. Each row's attributes hold the dimensions by name and `value`. Dates come oldest first; otherwise the largest value comes first. The answer's attributes name the `metric`, its `measure`, the `by` it was cut by, its `unit`, and `truncated` when the limit cut the groups. A dimension or `where` the metric does not define, a period on a dimension that is not a date, or a body that is not a metric answers `INVALID_DATA`, naming what is wrong. DMART needs no `metric` schema, as it needs no `sql_query` one. MCP's `dmart_ontology` lists a space's metrics, and the catalog draws one as a chart.
+
 ## Public Access `/public`
 
 Endpoints for unauthenticated or public access (if configured).
@@ -1135,8 +1176,9 @@ Returns information about active WebSocket connections. Global admins only.
 
 ## Model Context Protocol `/mcp`
 
-DMART ships a built-in **MCP server** (Streamable HTTP transport, spec `2025-03-26`) so AI agents can query and mutate entries as tools. It is **off by default** — set `ENABLE_MCP=true` to expose it; otherwise `/mcp` and the OAuth 2.1 endpoints are unmapped and answer `INVALID_ROUTE` (HTTP 404). All requests are authenticated — the caller's JWT flows through to each tool handler. Sessions are tracked via the `Mcp-Session-Id` header. Pair it with the OAuth 2.1 Authorization Server for automatic client onboarding. Its sign-in form takes a password, then, for an account with a security key or an authenticator app, the key, the app's code or a recovery code, as the OpenID Connect form does, and offers [key-only sign-in](#key-only-sign-in). Accounts of type `admin`, and any account that holds a global admin's grant (the built-in `dmart` included), are refused, one with a key or an app after that step, and `/oauth/token` refuses their codes and refresh tokens (`invalid_grant`); an integration signs in as a `bot` account. `/mcp` itself answers `403` to such an account whatever token it brings, a session token from `/user/login` pasted into a client included. It checks on every request, and an open event stream ends within about half a minute of its account becoming one. `/mcp` takes only an `Authorization: Bearer` token (`401` otherwise). A token from `/oauth/token` works only on `/mcp`, `GET /user/profile` and `POST /user/logout`.
+DMART ships a built-in **MCP server** (Streamable HTTP transport; MCP 2025-11-25, 2025-06-18 and 2025-03-26) so AI agents can query and mutate entries as tools. It is **off by default** — set `ENABLE_MCP=true` to expose it; otherwise `/mcp` and the OAuth 2.1 endpoints are unmapped and answer `INVALID_ROUTE` (HTTP 404). All requests are authenticated — the caller's JWT flows through to each tool handler. Sessions are tracked via the `Mcp-Session-Id` header. Pair it with the OAuth 2.1 Authorization Server for automatic client onboarding. Its sign-in form takes a password, then, for an account with a security key or an authenticator app, the key, the app's code or a recovery code, as the OpenID Connect form does, and offers [key-only sign-in](#key-only-sign-in). Accounts of type `admin`, and any account that holds a global admin's grant (the built-in `dmart` included), are refused, one with a key or an app after that step, and `/oauth/token` refuses their codes and refresh tokens (`invalid_grant`); an integration signs in as a `bot` account. `/mcp` itself answers `403` to such an account whatever token it brings, a session token from `/user/login` pasted into a client included. It checks on every request, and an open event stream ends within about half a minute of its account becoming one. `/mcp` takes only an `Authorization: Bearer` token (`401` otherwise). A token from `/oauth/token` works only on `/mcp`, `GET /user/profile` and `POST /user/logout`.
 
+- **Protocol versions.** `initialize` answers the version a client asks for when DMART speaks it, else 2025-11-25. After it, a request whose `MCP-Protocol-Version` header names a version DMART does not speak answers `400`; one without the header speaks its session's version. From 2025-06-18, a tool's JSON result also comes as `structuredContent`, beside the text.
 - **Discovery.** A request to `/mcp` without a valid token answers `401` with `WWW-Authenticate: Bearer realm="dmart-mcp", resource_metadata="<base>/.well-known/oauth-protected-resource"`, which starts a client's OAuth discovery.
 - **`JWT_ISSUER`.** The base of the `/.well-known/oauth-*` and `/oauth/*` URLs is the first of `JWT_ISSUER`, `OIDC_ISSUER` and `APP_URL` that is an absolute `http(s)` URL, else the request's host. Under a path prefix, set it to the public base URL (e.g. `https://host.example/dmart`). DMART then answers the discovery documents both at their bare names and where RFC 8414 and RFC 9728 put them for an issuer with a path, and where MCP clients look: `/.well-known/oauth-authorization-server/dmart`, and `/.well-known/oauth-protected-resource/dmart/mcp` (or `/dmart`). Any other path after the name is a 404. Every token carries it as `iss`, so changing it invalidates every token already issued.
 - **Registered clients** (`/oauth/register`) are kept in memory and lost on restart. One that has completed no sign-in within 15 minutes is dropped; one that has, 24 hours after its last sign-in. Each may register at most 8 redirect URIs. A redirect URI uses `https`, or `http` on a loopback host (`localhost`, `127.0.0.1`, `::1`). At most 64 clients are kept per client address and 4,096 in all; past either, a registration drops the least recently used, unused ones first.
@@ -1160,25 +1202,37 @@ DELETE `/mcp`
 
 Terminates the current MCP session.
 
-### Available tools (13)
+### Available tools (21)
 
-The MCP server exposes these tools to agents. Every tool runs under the caller's JWT, so DMART's permission model is enforced identically to the HTTP API — there is no admin escape hatch.
+The MCP server exposes these tools to agents. Every tool runs under the caller's JWT, through the code its REST route runs, so DMART's permission model is enforced identically to the HTTP API — there is no admin escape hatch. What only a global admin may do, such as a zip import or export and the health checks, has no tool, since `/mcp` refuses admin accounts.
 
 | Tool | Purpose |
 |---|---|
 | `dmart_me` | Return the authenticated caller's profile. |
 | `dmart_spaces` | List the spaces in which the caller holds a `view` or `query` grant, as `type: spaces` does on `/managed/query`. |
-| `dmart_query` | Search / list entries. Results are hard-capped at **50** records per call; without a `limit` it returns `DEFAULT_QUERY_LIMIT`. Page past them with `offset` (the next page starts at `offset` + `limit`), giving a `sort_by` and `sort_type` so pages don't overlap. `retrieve_json_payload: true` adds each entry's payload body (off by default; bodies can be large), and `exact_subpath: true` leaves out the subpath's subfolders. `type: "aggregation"` counts and sums instead, with `aggregation_data` as `/managed/query` takes it (`group_by`, `reducers`, `load`), under the caller's permissions and row filters: `{"group_by": ["@payload.body.status"], "reducers": [{"reducer_name": "count", "alias": "n"}]}` answers one record per status, its value under `payload_body_status` (a group-by field with its dots made underscores) beside `n`, up to 500 groups per call. |
-| `dmart_read` | Read a single entry (metadata + payload). |
+| `dmart_ontology` | A space's map in one call, as the caller may read it: its schemas (their fields, the required ones, and the fields that link to a folder's entries through `x-dmart-lookup`), its folders (which types, schemas and workflows each takes), its workflows (each state's actions, the roles they are open to, and which need a resolution or a person), its saved queries with their parameters, and its [metrics](#metrics), with what each counts and may be cut by, each with its owner. At most 200 of each; a part cut short is named in `truncated`. |
+| `dmart_query` | Search / list entries. A search the server cannot run is a tool error giving the reason REST gives with its 400. Results are hard-capped at **50** records per call; without a `limit` it returns `DEFAULT_QUERY_LIMIT`. Page past them with `offset` (the next page starts at `offset` + `limit`), giving a `sort_by` and `sort_type` so pages don't overlap. `retrieve_json_payload: true` adds each entry's payload body (off by default; bodies can be large), and `exact_subpath: true` leaves out the subpath's subfolders. `type: "aggregation"` counts and sums instead, with `aggregation_data` as `/managed/query` takes it (`group_by`, `reducers`, `load`), under the caller's permissions and row filters: `{"group_by": ["@payload.body.status"], "reducers": [{"reducer_name": "count", "alias": "n"}]}` answers one record per status, its value under `payload_body_status` (a group-by field with its dots made underscores) beside `n`, up to 500 groups per call. |
+| `dmart_read` | Read a single entry (metadata + payload), by its address or by its `uuid` or `slug` alone. |
 | `dmart_schema` | Fetch a schema definition for a space/subpath. |
 | `dmart_create` | Create a new entry. `resource_type` must be an entry type: a space, user, role, group, permission or attachment type is refused. The answer names the entry, with its `uuid` and `revision`. |
 | `dmart_update` | Update / patch an existing entry, of an entry type as for `dmart_create`. A `revision` in the patch writes only over that revision. The answer carries the `revision` the update produced. |
-| `dmart_delete` | Delete an entry. A client that supports **elicitation**, with its stream open, is always asked to confirm, whatever `confirm` says. Any other client must pass `confirm: true`, or is refused. Folders take an optional `force` flag to cascade-delete non-empty contents. A `revision`, the entry's as read, deletes it only while it is still at that revision. |
+| `dmart_delete` | Delete an entry. A client that takes form-mode **elicitation** (`elicitation: {}` or `{"form": {}}` among its capabilities), with its stream open, is always asked to confirm, whatever `confirm` says. Any other client must pass `confirm: true`, or is refused. Folders take an optional `force` flag to cascade-delete non-empty contents. A `revision`, the entry's as read, deletes it only while it is still at that revision. |
 | `dmart_history` | Retrieve the change history of an entry. It needs `view` or `query` on `history` at the entry's folder, as a `history` query does; without it the tool returns no changes. |
 | `dmart_download` | Download the raw payload / attachment of an entry. An attachment the caller may not read answers the tool error `attachment not found`, as a missing one does. |
 | `dmart_semantic_search` | Natural-language vector search (requires pgvector + an embedding provider, same as `/managed/semantic-search`). Takes the same `mode`: `"hybrid"`, with `space_name`, adds the word search; and the same `search` and `facets`. |
 | `dmart_sql` | One read-only SQL `SELECT` over SQLite datasets, taking `space_name`, `assets` (datasets or folders), `sql`, `params` and `limit` as [`/managed/data-asset/query`](#sql-over-sqlite-datasets) does, and answering its columns and rows as JSON. Needs `DATA_ASSET_SQL`; without it the tool answers an error. |
 | `dmart_dataset_schema` | A dataset's tables and views, their columns and types, and each table's row count, from `space_name`, `subpath` and `shortname`. Needs `DATA_ASSET_SQL`. |
+| `dmart_execute` | Run a saved query (a `query`, `report`, `api`, `sql_query` or [metric](#metrics) entry) by its address, with `params` filling its parameters, as `/managed/execute` does. Rows are capped at 50, 500 for an aggregation, and its `jq_filter` applies. |
+| `dmart_progress` | Take a ticket's next workflow step, as `/managed/progress-ticket` does: an `action` its current state offers the caller's roles, with `resolution` and `comment` when needed and an optional `revision`. A step marked `human_only` is taken only when the person confirms it in their own client (see [Tickets](/tickets)). |
+| `dmart_attach` | Attach a comment, reply or reaction (`body`, stored at `payload.body.body` as cxb and catalog store it), a JSON fragment (`payload`) or a file (`content_base64` and `file_name`, within `MAX_UPLOAD_SIZE_MB`) to an entry. One of the same type at the same shortname is updated in place. |
+| `dmart_move` | Move or rename an entry, to another subpath, shortname or space, with its attachments and history, as `/managed/request`'s `move` does. A `revision` moves it only while it is still at that revision. |
+| `dmart_assign` | Hand an entry to another owner or owner group, as `/managed/request`'s `assign` does; it changes nothing else. A `revision` as for `dmart_move`. |
+| `dmart_csv_export` | A query's records as CSV text, as `/managed/csv` does, from `dmart_query`'s arguments: up to `MAX_QUERY_LIMIT` rows and 5 MB of text. |
+| `dmart_csv_import` | Create entries from CSV text, one per row, each checked against `schema_shortname`, as `/managed/resources_from_csv` does; with `is_update`, update the entries the rows name. It answers how many were saved and which rows failed, and takes at most `MAX_UPLOAD_SIZE_MB`. |
+
+**Hints.** Every tool carries a `title` and `annotations`: `readOnlyHint`; for a tool that writes, `destructiveHint`, whether its writes may overwrite or remove; `idempotentHint`; and `openWorldHint: false`. A client may use them to decide what to ask before a call. DMART's permissions decide what a call may do.
+
+**The call log.** With `MCP_CALL_LOG` on, the default, each tool call, reads included, writes a history row on the caller's user record (`management:/users/<shortname>`), which only an admin reads. Its diff is `{"mcp_call": {"old": null, "new": {…}}}`: the tool, its arguments, the outcome (`success`, `tool_error` or `internal_error`), any error, `duration_ms`, how many records it returned or the address it wrote, and the client. In the arguments, a string longer than 256 characters is kept as its length and the start of its SHA-256, and a value under a name holding `password`, `secret`, `token` or `otp` is hidden. A row that fails to be written never fails the call. [`dmart prune-mcp-calls`](/cli#28-prune-mcp-calls) removes old rows.
 
 **Limits.** `dmart_download` refuses a payload over 5 MB, and returns text (`text/*` and JSON) as UTF-8 and anything else as base64. `dmart_history` returns the newest changes first, at most 50 (`DEFAULT_QUERY_LIMIT` unless `limit` says otherwise). A delete confirmation waits up to 2 minutes for the client's answer. A session's SSE outbox holds 256 messages, and past that drops the oldest.
 
@@ -1191,12 +1245,13 @@ The MCP server exposes these tools to agents. Every tool runs under the caller's
 | `dmart://spaces` | Up to 50 spaces in which the caller holds a `view` or `query` grant. |
 | `dmart://<space>` | Up to 50 entries at the space's root. |
 | `dmart://<space>/<subpath>/` | Up to 50 entries under the subpath. The trailing slash marks a listing. |
+| `dmart://<space>/ontology.json` | The space's map, as `dmart_ontology` answers it. No shortname holds a dot, so it is no entry's address. |
 | `dmart://<space>/<subpath>/<shortname>` | The entry of that shortname, of any type, at exactly that subpath, with its body; never one of the same name in a folder below. A `?…` suffix is part of the shortname. |
 
-`resources/list` returns `dmart://spaces` and the agent skill's pages.
+`resources/list` returns `dmart://spaces` and the agent skill's pages, and `resources/templates/list` offers `dmart://{space}/ontology.json`.
 
 **The agent skill.** A client learns how to use DMART from the server itself, with nothing to install:
 
-- **`instructions`** in the `initialize` answer: a short text with the rules that trip a model most often (how records are addressed, paging, the search syntax, shortnames, the management space, partial failures) and where the full guide is. Clients that support it put it in the model's context.
+- **`instructions`** in the `initialize` answer: a short text with the rules that trip a model most often (how records are addressed, paging, the search syntax, shortnames, the management space, partial failures) and where the full guide is. It tells an agent to start in a space it does not know with `dmart_ontology`, to answer "how many" with a metric and name it, to use a saved query over a count of its own, to say when nothing defines what it was asked, and to propose a `human_only` step rather than take it. Clients that support it put it in the model's context.
 - **The skill as resources:** `dmart://skill/SKILL.md` (rules and recipes) and `dmart://skill/references/<page>.md` (these documentation pages), read with `resources/read` as `text/markdown` by any signed-in caller. They are the [agent skill](https://dmart.cc/skill/dmart.zip) built for the release that serves them and kept inside the binary, so they need no network. Its build note names the release it describes.
 - Only a URI under `dmart://skill/` ending in `.md` names the skill; one that names no page answers a JSON-RPC error. No record's path ends in `.md`, so a space called `skill` is reached as any other, `dmart://skill/<subpath>/<shortname>`.

@@ -73,7 +73,7 @@ If no ACL decides, the system compiles the user's effective permissions.
 
 - **Defaults:** A new install creates an empty `logged_in` role (attach a permission to it to grant it to every signed-in user, anywhere but the management space), and an inactive, credential-less `anonymous` user holding a `world` role. Its `world` permission grants nothing until its `subpaths` are filled in; it then lets anonymous callers `view` and `query` active `content`, `folder`, `media`, `json`, `schema` and `comment` records there. Later starts never change these rows once they exist.
 
-- **The sample seed** (`dmart seed`) fills `logged_in` with grants, three of them on each user's own tree in the `personal` space. `access_personal` reaches the records inside the user's `private`, `protected`, `public`, `messages`, `inbox` and `notifications` folders (`personal:/people/<me>/…`): content, folders, media, tickets, comments and the like, but no users, roles, groups or permissions. `own_personal_folders` gives the user its own folder, `people/<me>`, and every folder beneath it: folders only, `query`, `view`, `create`, `update` and `delete`, nothing in another user's tree. `own_personal_root` lists the user's own folder in `personal:/people`: folders only, `query` and `view` under `own`, read-only so that nobody creates folders beside their own. The folders made for a new account belong to the account, whoever created it (see [resource_folders_creation](/plugins)), so `own_personal_root` lists them. Without `--force`, `dmart seed` leaves a role or permission that already exists as it is, so an install seeded before these grants existed adds them to its `logged_in` role by hand.
+- **The sample seed** (`dmart seed`) fills `logged_in` with grants, three of them on each user's own tree in the `personal` space. `access_personal` reaches the records inside the user's `private`, `protected`, `public`, `messages`, `inbox` and `notifications` folders (`personal:/people/<me>/…`): content, folders, media, tickets, comments and the like, but no users, roles, groups or permissions. `own_personal_folders` gives the user its own folder, `people/<me>`, and every folder beneath it: folders only, `query`, `view`, `create`, `update`, `delete` and `move`, nothing in another user's tree. `own_personal_root` lists the user's own folder in `personal:/people`: folders only, `query` and `view` under `own`, read-only so that nobody creates folders beside their own. The folders made for a new account belong to the account, whoever created it (see [resource_folders_creation](/plugins)), so `own_personal_root` lists them. Without `--force`, `dmart seed` leaves a role or permission that already exists as it is, so an install seeded before these grants existed adds them to its `logged_in` role by hand.
 
 - **Storage:** Permissions are stored in the SQL database for fast lookup. Each server caches a user's resolved permissions for `AUTHZ_CACHE_TTL` seconds (60 by default); writing a role, group or permission clears that server's cache at once, and `GET /managed/reload-security-data` clears it by hand. `AUTHZ_CACHE_TTL=0` turns the cache off.
 
@@ -174,7 +174,7 @@ These are the values DMART checks for. Other strings in `actions`, `conditions` 
 | `delete` | Remove an entry. Deleting a folder takes `delete` on every entry and attachment below it too, a global admin aside; one refused is `NOT_ALLOWED`, and nothing is deleted. |
 | `attach` | Not checked by the server. Adding an attachment (comment, media, reaction, relationship) needs `create` on the attachment's own resource type at the entry's path. Reading one needs `view` or `query` on that type, and fetching one also needs `view` on the record it hangs off (see [Row Filters](#row-filters)). |
 | `assign` | Change an entry's owner or owner group (the `assign` request). Also what changing an attachment's owner group takes, and what a create takes to name an owner group its creator is not in. |
-| `move` | Not checked by the server. A move needs `update` on the source and `create` at the destination. Moving a folder takes them for every entry and attachment below it too, a global admin aside; one refused is `NOT_ALLOWED`, and nothing is moved. |
+| `move` | Move or rename an entry (the `move` request). It takes `move` and `update` where the entry is, and `create` where it goes. Moving a folder takes `move`, `update` and `create` for every entry below it too, and `update` and `create` for every attachment, a global admin aside; one refused is `NOT_ALLOWED`, and nothing is moved. A user's rename takes `update` on the account and `create` of an account under the new name, not `move`. |
 | `progress_ticket` | Advance a ticket through its workflow states. |
 | `lock` | Place a lock on an entry to block concurrent edits. `update` allows it too. |
 | `unlock` | Release a lock another user holds. A holder releases its own lock without it. |
@@ -372,7 +372,7 @@ The grants below on users count only for accounts of type `admin`, the built-in 
     "schema", "space", "content", "user", "..."
   ],
   "actions": [
-    "delete", "update", "query", "create", "view", "attach",
+    "delete", "move", "update", "query", "create", "view", "attach",
     "assign", "progress_ticket", "lock", "unlock"
   ],
   "conditions": [],
@@ -380,7 +380,7 @@ The grants below on users count only for accounts of type `admin`, the built-in 
 }
 ```
 
-Grants **unrestricted access** to all resources in all spaces. No ownership requirement, no field restrictions. Every start creates it when it is missing, held by the `super_admin` role that the built-in `dmart` account holds; it lists every action but `move`, which no request checks. It makes a global admin only of an account of type `admin`, of `dmart`, of an exempt account, and of anyone holding it through an exempt role; any other holder reaches everything but users, roles, permissions and groups.
+Grants **unrestricted access** to all resources in all spaces. No ownership requirement, no field restrictions. Every start creates it when it is missing, held by the `super_admin` role that the built-in `dmart` account holds, and each start adds `assign`, `move`, `progress_ticket`, `lock` or `unlock` to a stored copy that lacks it. It makes a global admin only of an account of type `admin`, of `dmart`, of an exempt account, and of anyone holding it through an exempt role; any other holder reaches everything but users, roles, permissions and groups.
 
 ### View Users — Read-Only Scope
 
@@ -634,9 +634,10 @@ An account's history (a [`history`](/query-search#history) query under `manageme
 - **A reset of an account's keys:** `passkeys`, from the number of keys it removed to `0`. By the global admin who made it with `POST /user/passkeys/reset`, which also writes `totp` and `recovery_codes`, or by `dmart` for `dmart second-factor reset`.
 - **A change to its second factors**, by the account: `second_factor.passkey_enrolled` (the key's name), `second_factor.passkey_removed` (its id), `second_factor.totp` (`enrolled` or `removed`), `second_factor.recovery_codes` (`regenerated`) and `second_factor.key_only` (`enabled` or `disabled`), each with a `new` value only.
 - **A change to its [SSH keys](/api-docs#ssh-keys)** through `/user/ssh-keys`, by the account: `ssh_public_keys`, each key named by its fingerprint, name and uses (`SHA256:… "laptop" (git)`), so a rename shows too, as in a manager's edit that removes some.
+- **Each MCP tool call it makes,** with `MCP_CALL_LOG` on: `mcp_call`, holding the tool, its arguments, the outcome and how long it took (see [The call log](/api-docs#available-tools-21)).
 - **An import that overwrites the account** (`dmart import`, `/managed/import`, a pack install), by the account that ran it, `dmart` for the commands run on the host: what it changed. Roles, groups and permissions get the same row (see [History & alterations](/data-model#8-history--alterations)).
 
-No row holds a code or a password. [`prune-login-histories`](/cli#23-prune-login-histories) removes old rows that record only a sign-in, and keeps one that trusted a device or verified an address.
+No row holds a code or a password. [`prune-login-histories`](/cli#23-prune-login-histories) removes old rows that record only a sign-in, and keeps one that trusted a device or verified an address; [`prune-mcp-calls`](/cli#28-prune-mcp-calls) removes old MCP call rows.
 
 ### Mailbox, Aliases and Services
 
