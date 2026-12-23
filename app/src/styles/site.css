@@ -91,6 +91,11 @@
   --radius-card: 14px;
 
   --nav-h: 64px;
+  /* One page width for the header and every page's panel, so nothing moves
+     when you go from one to another. --text-max is the docs article's width at
+     that size: the page less its 250px sidebar, padding and borders. */
+  --page-max: 1280px;
+  --text-max: 948px;
 
   --shadow-sm: 0 1px 2px rgba(21, 22, 31, 0.05);
   --shadow-md: 0 1px 2px rgba(21, 22, 31, 0.05), 0 4px 14px rgba(21, 22, 31, 0.06);
@@ -265,6 +270,8 @@
 
 html {
   overflow-x: hidden;
+  /* A page too short to scroll stays in line with the others. */
+  scrollbar-gutter: stable;
 }
 
 @supports (overflow: clip) {
@@ -392,7 +399,7 @@ main:focus {
 }
 
 .header-inner {
-  max-width: 1200px;
+  max-width: var(--page-max);
   margin: 0 auto;
   padding: 0 2rem;
   display: flex;
@@ -446,6 +453,23 @@ main:focus {
 
 .header-link[aria-current="page"] {
   font-weight: 600;
+}
+
+/* Holds the width of the bolder current state, so the links beside it stay put. */
+.header-link::after {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
+
+@media (min-width: 1024px) {
+  .header-link {
+    min-width: 7.75rem;
+    text-align: center;
+  }
 }
 
 .theme-toggle,
@@ -520,7 +544,7 @@ html.js .theme-toggle {
 .page-doc .layout {
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr);
-  max-width: 1200px;
+  max-width: var(--page-max);
   margin: 0 auto;
   min-height: 80vh;
   background: var(--glass-bg);
@@ -533,19 +557,32 @@ html.js .theme-toggle {
   padding: 3rem 2.5rem;
 }
 
-/* Standalone pages (Features, Why, 404): the same panel, no sidebar. */
+/* Standalone pages (Features, Why, 404): the same panel with no sidebar, its
+   text as wide as a docs article. */
 .page-standalone .layout {
-  max-width: 960px;
+  max-width: var(--page-max);
   margin: 0 auto;
   min-height: 80vh;
-  padding: 3.5rem 2.5rem;
+  padding: 3rem 2.5rem;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   border-top: none;
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
+.page-standalone .prose {
+  max-width: var(--text-max);
+  margin: 0 auto;
+}
+
 /* ── 6. Docs sidebar + drawer ──────────────────────────────────────────── */
+
+/* Outside the docs there is only the drawer; see the 900px rules below. */
+.site:not(.page-doc) .sidebar,
+.drawer-head,
+.drawer-nav {
+  display: none;
+}
 
 .sidebar {
   min-width: 0;
@@ -1072,7 +1109,7 @@ pre.mermaid svg {
 /* ── 9. Landing: hero, buttons, stats ──────────────────────────────────── */
 
 .hero {
-  max-width: 1200px;
+  max-width: var(--page-max);
   margin: 0 auto;
   padding: 6rem 2rem 3rem;
   display: flex;
@@ -1289,7 +1326,7 @@ pre.mermaid svg {
 }
 
 .stats-inner {
-  max-width: 1200px;
+  max-width: var(--page-max);
   margin: 0 auto;
   padding: 0;
   list-style: none;
@@ -1340,7 +1377,7 @@ pre.mermaid svg {
 /* ── 10. Landing: bands ────────────────────────────────────────────────── */
 
 .band {
-  max-width: 1200px;
+  max-width: var(--page-max);
   margin: 0 auto;
   padding: 4rem 2rem;
   scroll-margin-top: var(--nav-h);
@@ -1867,9 +1904,10 @@ div.card .card-icon {
     max-width: none;
   }
 
-  /* Docs: the sidebar leaves the grid. With script it becomes an off-canvas
-     drawer behind the Menu button; without script it sits above the
-     article as a plain list, so the docs stay navigable. */
+  /* The sidebar leaves the docs grid. With script it becomes an off-canvas
+     drawer behind the Menu button, on every page and with the header's links
+     too; without script it sits above a docs article as a plain list and the
+     header keeps its links, so the site stays navigable. */
   .page-doc .layout {
     display: block;
   }
@@ -1890,17 +1928,18 @@ div.card .card-icon {
     padding: 1.5rem 1.25rem;
   }
 
-  html.js .page-doc .nav-toggle {
+  html.js .nav-toggle {
     display: inline-flex;
   }
 
-  html.js .page-doc .sidebar {
+  html.js .site .sidebar {
+    display: block;
     position: fixed;
     top: 0;
     bottom: 0;
     left: 0;
     z-index: 300;
-    width: min(300px, 82vw);
+    width: min(320px, 86vw);
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--bg-secondary);
@@ -1911,16 +1950,126 @@ div.card .card-icon {
     visibility: hidden;
   }
 
-  html.js .page-doc .sidebar.open {
+  html.js .site .sidebar.open {
     transform: none;
     visibility: visible;
   }
 
-  html.js .page-doc .sidebar-nav {
-    padding: 2rem 1rem 2.5rem;
+  html.js .drawer-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--nav-h);
+    padding: 0 0.6rem 0 1.8rem;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
   }
 
-  body.nav-open {
+  .drawer-title {
+    font-family: var(--font-display);
+    font-weight: 700;
+    color: var(--text-main);
+  }
+
+  .nav-close {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 1.1rem;
+    cursor: pointer;
+  }
+
+  html.js .drawer-nav {
+    display: block;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  html.js .site .sidebar-nav {
+    position: static;
+    max-height: none;
+    padding: 1.25rem 1rem 2.5rem;
+  }
+
+  html.js .sidebar .nav-links a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 0.95rem;
+  }
+
+  html.js .sidebar .nav-group + .nav-group {
+    margin-top: 1rem;
+  }
+
+  /* The header is one row: its links are in the drawer. Opaque, so the text
+     scrolling under it does not show through. */
+  .site-header {
+    padding: 0.6rem 0;
+    background: var(--bg-color);
+  }
+
+  html.js .header-inner {
+    flex-wrap: nowrap;
+  }
+
+  html.js .header-nav {
+    display: none;
+  }
+
+  html.js .nav-toggle,
+  html.js .search-toggle,
+  html.js .theme-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .site-header .brand,
+  .actions .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .search-close,
+  .copy-button {
+    min-width: 44px;
+    min-height: 36px;
+  }
+
+  /* Nothing smaller than 12px. */
+  .hero-badge,
+  .stat-label,
+  .copy-button,
+  .nav-group-title,
+  div.card .card-title {
+    font-size: 0.75rem;
+  }
+
+  .prose table {
+    font-size: 0.9rem;
+  }
+
+  .prose td code,
+  .prose th code {
+    font-size: 0.85em;
+  }
+
+  .prose th code {
+    font-size: 1em;
+  }
+
+  /* On <html>, which scrolls the page; `clip` above keeps <body>'s own
+     overflow from reaching the viewport. */
+  html.nav-open {
     overflow: hidden;
   }
 
@@ -1930,28 +2079,22 @@ div.card .card-icon {
 }
 
 @media (max-width: 900px) and (prefers-reduced-motion: no-preference) {
-  html.js .page-doc .sidebar {
+  html.js .site .sidebar {
     transition: transform 0.25s ease, visibility 0s linear 0.25s;
   }
 
-  html.js .page-doc .sidebar.open {
+  html.js .site .sidebar.open {
     transition: transform 0.25s ease, visibility 0s linear 0s;
   }
 }
 
 @media (max-width: 768px) {
-  /* Two header rows cover more of the page; keep text from showing through. */
-  .site-header {
-    padding: 0.6rem 0;
-    background: var(--bg-color);
-  }
-
   .header-inner {
     padding: 0 1rem;
     row-gap: 0.35rem;
   }
 
-  /* Brand and toggles on the first row, the links on their own row. */
+  /* Without script: brand on the first row, the links on their own row. */
   .header-nav {
     order: 3;
     flex-basis: 100%;
@@ -1984,14 +2127,135 @@ div.card .card-icon {
   }
 
   .prose h2 {
+    margin-top: 2.25rem;
+    padding-top: 1.75rem;
     font-size: 1.3rem;
+  }
+
+  /* A diagram keeps its labels legible and scrolls in its panel, instead of
+     shrinking to the width of a phone. */
+  pre.mermaid svg {
+    min-width: calc(var(--diagram-w, 0px) * 0.75);
+  }
+
+  /* Tables: each row is a card headed by its first cell, and the rest follow
+     under their column's name (`data-label`, from scripts/markdown.mjs). */
+  .table-wrap {
+    overflow: visible;
+    border: none;
+    border-radius: 0;
+  }
+
+  .prose table,
+  .prose tbody,
+  .prose tr,
+  .prose td {
+    display: block;
+  }
+
+  .prose thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .prose .table-wrap tbody tr {
+    margin-bottom: 0.75rem;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+  }
+
+  .prose .table-wrap tbody tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .prose .table-wrap tbody tr td,
+  .prose .table-wrap tbody tr:nth-child(even) td,
+  .prose .table-wrap tbody tr:hover td {
+    padding: 0.35rem 0.9rem;
+    border-bottom: none;
+    background: transparent;
+  }
+
+  .prose .table-wrap tbody tr td:first-child {
+    padding: 0.6rem 0.9rem;
+    color: var(--text-main);
+    font-weight: 600;
+    background: color-mix(in srgb, var(--hue-violet) 8%, transparent);
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .prose .table-wrap tbody tr td:nth-child(2) {
+    padding-top: 0.6rem;
+  }
+
+  .prose .table-wrap tbody tr td:last-child {
+    padding-bottom: 0.7rem;
+  }
+
+  .prose td:empty {
+    display: none;
+  }
+
+  .prose td:nth-child(n + 2)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    margin-bottom: 0.2rem;
+    color: var(--text-main);
+  }
+
+  .prose td:not([data-label])::before,
+  .prose td[data-label=""]::before {
+    display: none;
+  }
+
+  .prose td code {
+    white-space: normal;
   }
 }
 
 @media (max-width: 600px) {
+  .page-doc .content,
+  .page-standalone .layout {
+    padding: 1.5rem 1rem;
+  }
+
+  /* The label stays for screen readers. */
+  .nav-toggle-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .nav-toggle {
+    padding: 0;
+    font-size: 1.15rem;
+  }
+
   .hero-title {
     font-size: 2.5rem;
     letter-spacing: -2px;
+  }
+
+  .hero .actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  /* Room above the code for the copy button. */
+  .prose .code-block > pre {
+    padding: 3.1rem 1rem 1rem;
   }
 
   .hero-figure {
@@ -2747,7 +3011,17 @@ div.card {
   }
 
   .explainer.is-live .scene {
-    padding: 0.65rem 0.9rem;
+    padding: 0 0.9rem;
+  }
+
+  .scene-jump {
+    min-height: 44px;
+  }
+
+  .explainer-toggle::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
   }
 
   .explainer.is-live .scene.is-on {
@@ -2758,6 +3032,7 @@ div.card {
     right: 8px;
     bottom: 8px;
     padding: 0.25rem 0.7rem;
+    font-size: 0.75rem;
   }
 }
 

@@ -248,8 +248,8 @@ Open the page that matches the task; each is the dmart.cc documentation page of 
 
 | Page | Read it for |
 |---|---|
-| `references/api-docs.md` | Every route, request and response; sign-in and OTP flows; error codes; WebSocket; MCP tools |
-| `references/query-search.md` | The full search syntax, negation, arrays, sorting, paging, totals, CSV export, aggregation, joins |
+| `references/api-docs.md` | Every route, request and response; sign-in and OTP flows; public forms; bulk edits (alterations); error codes; WebSocket; MCP tools |
+| `references/query-search.md` | The full search syntax, negation, arrays, sorting, paging, totals, CSV export, aggregation, joins, saved queries |
 | `references/data-model.md` | Entries, resource types, payloads, schemas, attachments, history |
 | `references/folders.md` | A folder's `folder_rendering` settings, what cxb and catalog do with each, the content rules and uniqueness the server enforces |
 | `references/entity-lifecycle.md` | Create, update, move and delete in detail; dry runs; import and export |

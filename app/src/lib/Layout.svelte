@@ -34,11 +34,11 @@
 
   <header class="site-header">
     <div class="header-inner">
-      <button type="button" class="nav-toggle" aria-controls="sidebar" aria-expanded="false"><span class="nav-toggle-icon" aria-hidden="true">☰</span> Menu</button>
+      <button type="button" class="nav-toggle" aria-controls="sidebar" aria-expanded="false"><span class="nav-toggle-icon" aria-hidden="true">☰</span><span class="nav-toggle-label">Menu</span></button>
       <a class="brand" href="/">{site.brand}</a>
       <nav class="header-nav" aria-label="Primary">
         {#each site.headerLinks as link}
-          <a class="header-link" href={safeHref(link.href)} aria-current={linkCurrent(link) ? "page" : undefined} rel={isExternal(link.href) ? "noopener" : undefined}>{link.label}</a>
+          <a class="header-link" data-label={link.label} href={safeHref(link.href)} aria-current={linkCurrent(link) ? "page" : undefined} rel={isExternal(link.href) ? "noopener" : undefined}>{link.label}</a>
         {/each}
       </nav>
       <!-- site.js opens the dialog below; finish-build adds ?v= to data-index. -->
@@ -66,22 +66,33 @@
   </dialog>
 
   <div class="layout">
-    {#if kind === "doc"}
-      <aside class="sidebar" id="sidebar">
-        <nav class="sidebar-nav" aria-label="Documentation">
-          {#each site.nav as group}
-            <div class="nav-group">
-              {#if group.title}<p class="nav-group-title">{group.title}</p>{/if}
-              <ul class="nav-links">
-                {#each group.items as item}
-                  <li><a href="/{item.slug}" aria-current={path === `/${item.slug}` ? "page" : undefined}>{item.label}</a></li>
-                {/each}
-              </ul>
-            </div>
+    <!-- On a docs page, the column beside the article. On a narrow screen, the
+         drawer behind the Menu button, on every page. -->
+    <aside class="sidebar" id="sidebar">
+      <div class="drawer-head">
+        <span class="drawer-title">Menu</span>
+        <button type="button" class="nav-close" aria-label="Close menu">✕</button>
+      </div>
+      <nav class="drawer-nav" aria-label="Primary">
+        <ul class="nav-links">
+          {#each site.headerLinks as link}
+            <li><a href={safeHref(link.href)} aria-current={linkCurrent(link) ? "page" : undefined} rel={isExternal(link.href) ? "noopener" : undefined}>{link.label}</a></li>
           {/each}
-        </nav>
-      </aside>
-    {/if}
+        </ul>
+      </nav>
+      <nav class="sidebar-nav" aria-label="Documentation">
+        {#each site.nav as group}
+          <div class="nav-group">
+            {#if group.title}<p class="nav-group-title">{group.title}</p>{/if}
+            <ul class="nav-links">
+              {#each group.items as item}
+                <li><a href="/{item.slug}" aria-current={path === `/${item.slug}` ? "page" : undefined}>{item.label}</a></li>
+              {/each}
+            </ul>
+          </div>
+        {/each}
+      </nav>
+    </aside>
     <main id="content" class="content" tabindex="-1">
       {@render children()}
     </main>

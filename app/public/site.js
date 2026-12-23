@@ -84,6 +84,12 @@
     setPending(true);
     function done() {
       setPending(false);
+      // Its drawn width, below which site.css lets it scroll rather than shrink.
+      for (var i = 0; i < diagrams.length; i++) {
+        var svg = diagrams[i].querySelector('svg');
+        var box = svg && svg.viewBox && svg.viewBox.baseVal;
+        if (box && box.width) svg.style.setProperty('--diagram-w', Math.ceil(box.width) + 'px');
+      }
     }
     function failed() {
       setPending(false);
@@ -247,7 +253,7 @@
     }
   }
 
-  /* ── Docs drawer ─────────────────────────────────────────────────────── */
+  /* ── Menu drawer ─────────────────────────────────────────────────────── */
 
   function initDrawer() {
     var toggle = document.querySelector('.nav-toggle');
@@ -267,9 +273,11 @@
     function open() {
       toggle.setAttribute('aria-expanded', 'true');
       sidebar.classList.add('open');
-      document.body.classList.add('nav-open');
+      document.documentElement.classList.add('nav-open');
       if (scrim) scrim.hidden = false;
-      var target = sidebar.querySelector('a[aria-current="page"]') || sidebar.querySelector('a');
+      // The last current link: on a docs page, the page itself rather than "Docs".
+      var current = sidebar.querySelectorAll('a[aria-current="page"]');
+      var target = current[current.length - 1] || sidebar.querySelector('a');
       if (target) {
         // After the drawer becomes visible, or focus() is a no-op.
         window.setTimeout(function () {
@@ -283,7 +291,7 @@
       var hadFocus = sidebar.contains(document.activeElement);
       toggle.setAttribute('aria-expanded', 'false');
       sidebar.classList.remove('open');
-      document.body.classList.remove('nav-open');
+      document.documentElement.classList.remove('nav-open');
       if (scrim) scrim.hidden = true;
       if (restoreFocus || hadFocus) toggle.focus();
     }
@@ -295,6 +303,13 @@
 
     if (scrim) {
       scrim.addEventListener('click', function () {
+        close(true);
+      });
+    }
+
+    var closer = sidebar.querySelector('.nav-close');
+    if (closer) {
+      closer.addEventListener('click', function () {
         close(true);
       });
     }

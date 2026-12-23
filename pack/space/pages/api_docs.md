@@ -8,7 +8,7 @@ Most endpoints require authentication with a JWT bearer token, supplied either a
 
 **Header** `Authorization: Bearer <your_token>`
 
-**Cookie** `auth_token=<your_token>` — set by every sign-in as `HttpOnly; SameSite=Lax; Path=/` (plus `Secure` over HTTPS), with a `Max-Age` of `JWT_ACCESS_EXPIRES`. With `WEB_DEVICE_OTP` on, a sign-in by code to a web account also sets `dmart_device`, the browser's trusted-device token, the same way for 400 days (see [Trusted Browser](/access-control#trusted-browser-web_device_otp)). The auth cookie is accepted from the page's own origin (`Sec-Fetch-Site` `same-origin` or `none`), from another subdomain of the same site only on `GET`, `HEAD` and `OPTIONS`, never cross-site, and from a client that sends no `Sec-Fetch-Site` only with an `X-Requested-With` header, unless `CSRF_PROTECT_COOKIE_AUTH=false`. `/mcp` never takes it.
+**Cookie** `auth_token=<your_token>` — set by every sign-in as `HttpOnly; SameSite=Lax; Path=/` (plus `Secure` over HTTPS, as [Settings](/settings#https-behind-a-proxy) decides it), with a `Max-Age` of `JWT_ACCESS_EXPIRES`. With `WEB_DEVICE_OTP` on, a sign-in by code to a web account also sets `dmart_device`, the browser's trusted-device token, the same way for 400 days (see [Trusted Browser](/access-control#trusted-browser-web_device_otp)). The auth cookie is accepted from the page's own origin (`Sec-Fetch-Site` `same-origin` or `none`), from another subdomain of the same site only on `GET`, `HEAD` and `OPTIONS`, never cross-site, and from a client that sends no `Sec-Fetch-Site` only with an `X-Requested-With` header, unless `CSRF_PROTECT_COOKIE_AUTH=false`. `/mcp` never takes it.
 
 **A browser front end must be on its backend's site**, the same registrable domain (`cat.example.com` and `api.example.com` are one site; `example.com` and `example.org` are two), because a browser sends a `SameSite=Lax` cookie only there. cxb and catalog authenticate by the cookie alone, so the `backend` in their `config.json` (see [Settings](/settings#loading-order)) must be blank (the page's own origin) or a path such as `/dmart` (the API under the page's own origin). On a sibling subdomain, with the page's origin listed in `ALLOWED_CORS_ORIGINS`, they read but cannot write. A catalog on another site signs in, then is anonymous on every later call. A client on another site, or one on a sibling subdomain that writes, sends a bearer token instead.
 
@@ -17,6 +17,8 @@ Tokens are obtained via `/user/login` (password or OTP), `/user/create` (self-re
 With `ENABLE_API_DOCS=true` (see [Settings](/settings)), a read-only viewer at `/docs` lists the routes, with the OpenAPI document at `/docs/openapi.json`. Unset, they are served only outside production.
 
 **Limits.** Every request runs under `REQUEST_TIMEOUT` (35 s by default) and is answered `504` when it runs out; WebSockets, `/mcp`, `/managed/import` and `/managed/export` have no such deadline. The sign-in, code and token routes, the routes that prove or change an account's security keys, authenticator app and SSH keys, profile updates and self-deletion, WebSocket connections and tickets, short links, and the anonymous write routes are limited per client address by `AUTH_RATE_LIMIT_PER_MINUTE` (10 a minute). Every `/public` route and `/user/permissions` are limited by `PUBLIC_RATE_LIMIT_PER_MINUTE` (600 a minute), token introspection and the directory feed by `INTROSPECT_RATE_LIMIT_PER_MINUTE` (600 a minute), and `/mcp`, per signed-in user, by `MCP_RATE_LIMIT_PER_MINUTE` (120 a minute). Past any of them the answer is HTTP `429`, with `Retry-After`. The routes that take a file accept up to `MAX_UPLOAD_SIZE_MB` (50 MB by default).
+
+In the `curl` examples on this page, `$DMART` is the base URL and `$TOKEN` an access token.
 
 ## Common Data Structures
 
@@ -221,7 +223,11 @@ Some codes look like HTTP statuses and are not: `400` is a name already taken (H
 | 203 | `INVALID_SPACE_NAME` | 400 | A missing or malformed space name. |
 | 205 | `ALREADY_EXIST_SPACE_NAME` | 409 | Creating a space that exists. |
 | 213 | `MISSING_DESTINATION_OR_SHORTNAME` | 400 | A `move` without `dest_subpath` and `dest_shortname`. |
+| 300 | `INVALID_TICKET_STATUS` | 400 | A transition the ticket's workflow does not allow from its current state or for the caller's roles, or a workflow that is missing or inactive (see [Tickets & Workflows](/tickets#failure-responses)). |
+| 218 | `WORKFLOW_BODY_NOT_FOUND` | 400 | A transition on a ticket that names no workflow. |
+| 210 | `PROTECTED_FIELD` | 400 | A sign-up or a profile update that sets a field its user may not set, the payload's schema included. |
 | 409 | `CONFLICT` | 409 | An update, move or delete found the entry changed since it was read and authorized, an update or delete found the attachment changed, or the record is not at the `attributes.revision` the request names; or the folder whose rules a write is checked against changed; or a user account changed while the request ran. Nothing is written: read the record again and resend. In `/managed/request` it is the failed record's `error_code`. |
+| 51 | `OBJECT_NOT_SAVED` | 400 | The database could not store an uploaded attachment. The server's log has the cause. |
 | 430 | `SOMETHING_WRONG` | 400 / 500 | `400`: a `/managed/request` batch in which some records failed, or a check the server could not complete (uniqueness, the embedding provider). `500`: a server or database fault. |
 | 120 | `JQ_TIMEOUT` | 400 / 503 | `400`: a `jq_filter` ran too long. `503`: every jq slot was busy. |
 | 121 | `JQ_ERROR` | 400 / 503 | `400`: a `jq_filter` that is invalid or fails. `503`: no `jq` on the server. |
@@ -239,6 +245,8 @@ Sign-in and tokens:
 | 13 | `PASSWORD_NOT_VALIDATED` | 401 | A code sign-in with a wrong password, or an admin's code without the right one (the code is then not checked, so not spent). |
 | 100 | `OTP_ISSUE` | 401 | A code sign-in naming no identifier or more than one, or a shortname while `OTP_SHORTNAME_CHANNELS=none`; an admin with no phone or email to send a code to. |
 | 110 | `USER_ACCOUNT_LOCKED` | 401 | The account is deactivated, locked by failed attempts, or locked to another device (`locked_to_device`). |
+| 207 | `EMAIL_OR_MSISDN_REQUIRED` | 400 | `/user/otp-request` or `/user/verify-contact` naming no address, or `/user/otp-request` naming a shortname while `OTP_SHORTNAME_CHANNELS=none`. |
+| 107 | `INVALID_STANDALONE_DATA` | 400 | The same two routes naming more than one identifier. |
 | 115 | `OTP_NEEDED` | 401 | The sign-in needs a second step: an admin's right password (the code is sent), a `mobile` account on a device it does not trust yet (its first included), a web account outside its trusted browser under `WEB_DEVICE_OTP`, or an admin through a social provider. For an account with a security key or an authenticator app, its right password, and `error.info` carries the step (see [Security Keys and Passkeys](#security-keys-and-passkeys)). |
 | 116 | `SECOND_FACTOR_REQUIRED` | 401 | An account with a security key or an authenticator app came in a way that cannot carry it: a right code at a code sign-in, or Google, Facebook or Apple. Also an admin without a key under `ADMIN_PASSKEY_REQUIRED`, once its password and code check out; `error.info` then carries the challenge for a new key. |
 | 117 | `SECOND_FACTOR_INVALID` | 401 / 400 | A key's answer, an authenticator app's code or a recovery code that is refused, or a challenge that has expired or was used. `400` when it is the proof a change to the account's keys or app carries. |
@@ -255,7 +263,7 @@ Sign-in and tokens:
 
 `OTP_EXPIRED` (308) answers only the code that was issued, sent after it expired: at a code sign-in on `/user/login` (one that registers under `ENABLE_OTP_IMPLICIT_REGISTRATION` included), at `/user/password-reset-confirm` and `/user/create`, and at `/user/verify-contact` for its `code` and its `current_code`. Every other failed code keeps its own answer, so the reply tells nothing to someone who does not hold the code: `OTP_INVALID`, or `INVALID_USERNAME_AND_PASS` at a sign-in that would register, `SESSION` at `/user/create`, and `USER_ACCOUNT_LOCKED` at a sign-in on an account that failed attempts have locked. A wrong code sent while an expired one is outstanding is a wrong code. An expired code is never redeemed, and counts as a failed attempt wherever a wrong code does. Each code takes `MAX_OTP_VERIFY_ATTEMPTS` guesses (5), whether or not it has expired; past them it answers as a wrong code, the right one included.
 
-`error.type` is one of `auth` (sign-in and accounts), `jwtauth` (tokens), `request` (bad input, the most common), `db` (storage conflicts and missing rows), `create` (registration), `exception` (an unhandled error), `server` (the request deadline or the hashing budget), `restriction` (a protected profile field), `internal`, `media`, `attachment`, `qr`, and `channel_auth` (`ENABLE_CHANNEL_AUTH` refused the request).
+`error.type` is one of `auth` (sign-in and accounts), `jwtauth` (tokens), `request` (bad input, the most common), `db` (storage conflicts and missing rows), `create` (registration), `exception` (an unhandled error), `server` (the request deadline or the hashing budget), `restriction` (a protected profile field), `internal`, `media`, `attachment`, `qr`, `channel_auth` (`ENABLE_CHANNEL_AUTH` refused the request), and `OTP` (a code request that names no address, or more than one).
 
 ## User Management `/user`
 
@@ -264,6 +272,14 @@ GET `/user/check-existing`
 Checks if a user with specific fields already exists. Open without a session, unless `ALLOW_ANONYMOUS_CHECK_EXISTING=false` asks for one (`NOT_AUTHENTICATED`), and rate-limited per address. Answers `attributes.unique`, and when something is taken, `attributes.field` names the first one found. A `shortname` that the username rule refuses (see `/user/create`) answers `unique: false` with `field: "shortname"` and a `message`, the rule's `username_hint` when one is set, so a sign-up form can say so before a code is sent. So does a name of the reserved `__name__` form, which `/user/create` refuses.
 
 **Query Params:** `shortname`, `msisdn`, `email` (all optional)
+
+```
+GET /user/check-existing?shortname=jane&email=new@example.com
+// -> attributes: { "unique": false, "field": "shortname" }
+
+GET /user/check-existing?shortname=new_name
+// -> attributes: { "unique": true }
+```
 
 POST `/user/create`
 
@@ -295,6 +311,28 @@ Authenticates a user and returns a token. The identifier is one of `shortname`, 
 }
 ```
 
+The answer:
+
+```json
+{
+  "status": "success",
+  "records": [
+    {
+      "resource_type": "user",
+      "shortname": "jdoe",
+      "subpath": "users",
+      "attributes": {
+        "access_token": "<token>",
+        "type": "web",
+        "roles": ["editor"],
+        "groups": ["sales"],
+        "displayname": { "en": "John Doe" }
+      }
+    }
+  ]
+}
+```
+
 Or via OTP (requested with `purpose: "login"`):
 
 ```json
@@ -316,13 +354,64 @@ GET `/user/profile`
 
 Retrieves the profile of the currently logged-in user: contact details, `type`, `roles`, `groups` and `payload`. It carries no attachments: an account's avatar is a `media` attachment under `personal/people/<shortname>/protected/avatar`, which clients read with an `attachments` query there. The profile's `attributes.permissions` is deprecated; read the map from `/user/permissions`, whose keys it shares.
 
+Shortened: `attributes` also carries `permissions`, as `/user/permissions` answers them.
+
+```json
+{
+  "status": "success",
+  "records": [
+    {
+      "resource_type": "user",
+      "shortname": "jane",
+      "subpath": "users",
+      "attributes": {
+        "type": "web",
+        "email": "jane@example.com",
+        "is_email_verified": false,
+        "is_msisdn_verified": false,
+        "force_password_change": false,
+        "displayname": { "en": "Jane" },
+        "language": "english",
+        "roles": ["clerk"]
+      }
+    }
+  ]
+}
+```
+
 GET `/user/permissions`
 
 Returns the caller's permission map as `attributes.permissions`, keyed `space:subpath:resource_type`, with `allowed_actions`, `conditions`, `restricted_fields`, `allowed_fields_values` and `filter_fields_values` for each key. A grant that names no resource types covers them all, and is keyed with `*` as its resource type (`data:news:*`). It includes the grants of the implicit `logged_in` role. It follows the limits of [the management space](/access-control#the-management-space), as every check does: a key there is what the server allows the account, a grant on its own record and the core schemas it reads included. A row filter comes back with the caller's own names in place of `__current_user__` and `__current_user__owner__`. A grant whose filter names one that does not resolve for the caller (`__current_user__owner__` for an account no one created, say) is left out, and so is a space whose subpaths list is empty. The answer carries an `ETag` and `Cache-Control: private, no-cache`, so a client that sends `If-None-Match` gets `304` with no body while the map is unchanged.
 
+```json
+{
+  "status": "success",
+  "attributes": {
+    "permissions": {
+      "shop:orders:content": {
+        "allowed_actions": ["view", "query", "create", "update"],
+        "conditions": ["is_active"]
+      }
+    }
+  }
+}
+```
+
 POST `/user/profile`
 
 Updates the profile of the currently logged-in user: `displayname`, `description`, `language` and `payload`. `displayname` and `description` merge language by language, and `null` leaves them as they are. A `language` DMART does not know is refused (`INVALID_DATA`). A new `password` needs the current one in `old_password`, also under `force_password_change`: without it the answer is `PASSWORD_RESET_ERROR` (HTTP `403`), and a wrong one answers `UNMATCHED_DATA` (HTTP `401`) and counts toward the lockout. An account with no password cannot set one here (`PASSWORD_RESET_ERROR` too); it gets its first one through a password reset. Email and phone change only through `/user/verify-contact`, the device only by signing in from it, and payload fields listed in `USER_PROFILE_PAYLOAD_PROTECTED_FIELDS`, or left out of `USER_PROFILE_PAYLOAD_EDITABLE_FIELDS` when that is set, not at all. The payload keeps the record's `schema_shortname` and `content_type`: a request that changes or clears either is refused with `PROTECTED_FIELD`, and a record with none may take only `USER_PAYLOAD_SCHEMA`. The `payload` is checked against its schema only when the update changes it, so a request that sends none, or sends the stored one back, is not refused because the schema has since tightened; a user update through `/managed/request` is checked the same way.
+
+```
+// change a name and the language
+{ "resource_type": "user", "subpath": "/users", "shortname": "jane",
+  "attributes": { "displayname": { "en": "Jane D." }, "language": "english" } }
+
+// change the password
+{ "resource_type": "user", "subpath": "/users", "shortname": "jane",
+  "attributes": { "old_password": "<current>", "password": "<new>" } }
+
+// -> attributes: { "shortname": "jane" }
+```
 
 POST `/user/logout`
 
@@ -332,6 +421,11 @@ POST `/user/delete`
 
 Deletes the current user's account as `USER_DELETION_MODE` says (`soft` by default; see [Settings](/settings)). Under `hard` it deletes only the entries and attachments the account owns that a delete request from it could delete, and removes the account when nothing it owns is left. When records stay, the account is soft-deleted instead, and the answer carries `attributes.soft_deleted: true`, `attributes.records_kept` (how many stayed) and a `message`. A user who owns the management space cannot be hard-deleted (`CANNT_DELETE`). The body may carry the current `password`: a wrong one answers `INVALID_USERNAME_AND_PASS` (10) and counts toward the lockout, and a locked account is refused (`USER_ACCOUNT_LOCKED`). With `REQUIRE_STEP_UP_FOR_SELF_DELETE=true`, an account that has a password must send it (`MISSING_DATA`). The delete clears the `auth_token` cookie. See [Deleting a user](/entity-lifecycle#deleting-a-user).
 
+```
+{ "password": "<current>" }
+// -> { "status": "success" }
+```
+
 POST `/user/otp-request`
 
 Sends a one-time code. Body: one of `email`, `msisdn` or `shortname`, and a `purpose`: `login`, `reset`, `register` (for `/user/create`) or `verify-contact` (signed in only). A code works only for the purpose it was issued for. A code asked for by shortname goes to the account's first verified contact among the channels `OTP_SHORTNAME_CHANNELS` lists, else its first contact among them: by default its verified phone, else its verified email, else its phone, else its email. With `OTP_SHORTNAME_CHANNELS=none` a shortname is refused with `EMAIL_OR_MSISDN_REQUIRED` (207), and the caller names the phone or email. A `reset` may also name the account by its hosted mailbox in `email`; that code goes where a shortname's goes (in the default order under `none`), never to the mailbox, and `/user/password-reset-confirm` takes the same mailbox. Every well-formed request answers `200`, whether or not a code went out, so the answer says nothing about which addresses have accounts; a resend within `ALLOW_OTP_RESEND_AFTER`, or past `MAX_OTP_REQUESTS_PER_DAY`, sends nothing. The one exception turns on the address alone: a `register` code, or a `verify-contact` code for a new address, to an email outside `REGISTRATION_EMAIL_DOMAINS` answers `INVALID_DATA` with the allowed domains. An admin gets a `reset` code only while a global admin, or the admin that created the account, has set `force_password_change` on it; otherwise its own phone or email gets a notice saying so, and to ask one of them. It gets one only from inside `ADMIN_IP_ALLOWLIST`, too: from elsewhere the request sends nothing, and `/user/password-reset-confirm` answers `OTP_INVALID`.
@@ -340,13 +434,35 @@ POST `/user/password-reset-confirm`
 
 Sets a new password with a `reset` code. Body: the same identifier, `otp` and `password`, which must meet the password rule. A shortname while `OTP_SHORTNAME_CHANNELS=none` answers `MISSING_DATA`. The reset marks the address the code went to verified. A right code works on an account that failed attempts have locked, and clears its count. A wrong code answers `OTP_INVALID` and counts toward the lockout; the issued code sent after it expired answers `OTP_EXPIRED`, and counts too. With `LOGOUT_ON_PWD_CHANGE` (on by default) the reset ends the account's sessions.
 
+Both steps of a forgotten password:
+
+```
+POST /user/otp-request
+{ "email": "jane@example.com", "purpose": "reset" }
+// -> { "status": "success" }, whether or not a code went out
+
+POST /user/password-reset-confirm
+{ "email": "jane@example.com", "otp": "<code>", "password": "<new>" }
+// -> { "status": "success" }
+// a wrong code -> HTTP 400, error: { "type": "auth", "code": 307, "message": "code mismatch or expired" }
+```
+
 POST `/user/verify-contact`
 
 Signed in: proves the caller controls an email or phone with a `verify-contact` code, and makes it theirs, verified. Body: `code` and `email` or `msisdn`. Confirming the address already on the account needs nothing more. Changing to a new one also needs the current `password` (a wrong one counts toward the lockout), or, on an account without a password, `current_code`: a `verify-contact` code sent to the phone or email the account already has. A wrong `code` or `current_code` answers `OTP_INVALID`, and the issued one sent after it expired `OTP_EXPIRED`. A new email outside `REGISTRATION_EMAIL_DOMAINS` is refused with `INVALID_DATA` before any code is spent.
 
+```
+{ "email": "jane@example.com", "code": "<code>" }
+```
+
 POST `/user/validate_password`
 
 Checks if the provided password is correct for the current user, answering `attributes.valid`. A wrong one counts toward the lockout.
+
+```
+{ "password": "<current>" }
+// -> attributes: { "valid": true }
+```
 
 ### Email Domains and Contact-Only Emails
 
@@ -376,6 +492,19 @@ Apple OAuth callback (Apple posts the form, and only Apple's origin is accepted)
 POST `/user/google/mobile-login`, `/user/facebook/mobile-login`, `/user/apple/mobile-login`
 
 Sign in from a mobile app with a token the app got from the provider. Body: `token` (the ID token for Google and Apple, the access token for Facebook) and `device_id`, which a `mobile` account must send, in the body or an `X-DeviceId` header, as on `/user/login`.
+
+```json
+{ "token": "<token from the provider>", "device_id": "<device id>" }
+```
+
+The answer is the sign-in record, as on `/user/login`. An ID token must be three base64url segments of at most 8,192 characters in all, and a Facebook token at most 8,192 characters with no space or control character. Anything else is refused, without a call to the provider, as any invalid token is, with `401`:
+
+```json
+{
+  "status": "failed",
+  "error": { "type": "auth", "code": 402, "message": "invalid google id token" }
+}
+```
 
 A provider sign-in only finds an existing account, by the provider's id or a verified email. An account that has a password is found by email only once its own email is verified, and a provider's new email replaces the stored one only inside `REGISTRATION_EMAIL_DOMAINS` when that is set. It never creates one, and answers `401` when none matches. Accounts of type `admin` cannot sign in this way, nor can an account with a security key or an authenticator app (`SECOND_FACTOR_REQUIRED`, 116).
 
@@ -530,6 +659,44 @@ A user record takes no `password`, on `create` or `update` (`INVALID_DATA`), and
 }
 ```
 
+A create answers each record with its `uuid`, its owner and its first `revision`, 0:
+
+```json
+{
+  "status": "success",
+  "records": [
+    {
+      "resource_type": "content",
+      "shortname": "new_item",
+      "subpath": "items",
+      "uuid": "b2abf136-47b4-4eb7-a92d-6bb696913b9e",
+      "attributes": {
+        "displayname": { "en": "New Item" },
+        "payload": { "content_type": "json", "body": { "key": "value" } },
+        "owner_shortname": "jdoe",
+        "revision": 0
+      }
+    }
+  ]
+}
+```
+
+An update or patch answers with the address, the `uuid` and the new `revision` only. When records fail, the request answers HTTP `400`, and `info` lists each one with its own `error_code`:
+
+```json
+{
+  "status": "failed",
+  "error": {
+    "type": "request",
+    "code": 430,
+    "message": "Something went wrong",
+    "info": [
+      { "failed": [ { "record": "new_item", "error": "entry exists", "error_code": 400 } ] }
+    ]
+  }
+}
+```
+
 **Delete with `force` / `dry_run`:** a `delete` request accepts two top-level flags. `force: true` cascade-deletes a non-empty folder (and all its contents); a plain delete of a non-empty folder is rejected. `dry_run: true` projects the full cascade and returns an affected-count report _without removing anything_.
 
 ```json
@@ -556,6 +723,33 @@ Executes a query against the database.
   "space_name": "data",
   "subpath": "/content",
   "limit": 5
+}
+```
+
+The answer. Each record carries its `payload` without the `body`, unless the query sets `retrieve_json_payload`:
+
+```json
+{
+  "status": "success",
+  "records": [
+    {
+      "resource_type": "content",
+      "shortname": "welcome",
+      "subpath": "content",
+      "uuid": "550e8400-e29b-41d4-a716-446655440000",
+      "attributes": {
+        "is_active": true,
+        "displayname": { "en": "Welcome" },
+        "created_at": "2026-07-06T10:00:00",
+        "updated_at": "2026-07-08T14:30:00",
+        "owner_shortname": "jdoe",
+        "payload": { "content_type": "json", "checksum": "80cc22a8…" },
+        "revision": 1,
+        "space_name": "data"
+      }
+    }
+  ],
+  "attributes": { "total": 1, "returned": 1 }
 }
 ```
 
@@ -625,13 +819,47 @@ POST `/managed/import`
 
 Imports data from a ZIP file. Body: `multipart/form-data` with `zip_file`, or the ZIP itself as the body. Global admins only. It is not cut off at `REQUEST_TIMEOUT`: it runs as long as the archive takes, and stops if the client hangs up. The answer counts what was inserted (`entries_inserted`, `users_inserted`, …), `skipped` and `failed_count`, and lists failed rows in `failed`, the first 1,000 (`failed_truncated: true` past that). Records whose `displayname` or `description` holds a key that is not a language code are imported as they are, and counted in `unknown_language_records`. A user of type `admin`, in the archive or already there, is imported only by a global admin whose own account is of type `admin`; for anyone else its row fails. Rows of a space the instance does not have, and the archive does not create, are refused and reported with `"kind": "space-missing"`. Rows that already exist are replaced from the archive, and every record keeps the owner the archive names. A user, role, group or permission it replaces gets a history row of what changed, by the caller. The server's own `dmart import` command instead skips existing rows unless given `-r` (see [CLI](/cli)).
 
+```bash
+curl -X POST "$DMART/managed/import" -H "Authorization: Bearer $TOKEN" -F "zip_file=@shop.zip"
+```
+
+```json
+{
+  "status": "success",
+  "attributes": {
+    "entries_inserted": 10, "attachments_inserted": 1, "spaces_inserted": 1,
+    "users_inserted": 0, "roles_inserted": 0, "groups_inserted": 0, "permissions_inserted": 0,
+    "histories_inserted": 0, "skipped": 0, "failed_count": 0
+  }
+}
+```
+
 POST `/managed/export`
 
 Exports data based on a `Query` object, as a ZIP. Global admins only, and not cut off at `REQUEST_TIMEOUT`. Send `"limit": -1` to export everything the query matches; without a `limit` the export holds the page a query would return. Only an export of the whole space (subpath `/`, with no type, shortname, tag, date or search filter) carries the space's own record, so a folder's archive imports only into a space that already exists.
 
+```bash
+curl -X POST "$DMART/managed/export" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -o shop.zip \
+  -d '{ "type": "search", "space_name": "shop", "subpath": "/", "limit": -1 }'
+```
+
 POST `/managed/csv`, POST `/managed/csv/{space}`
 
 Exports query results as CSV, at most `MAX_QUERY_LIMIT` rows to a file. With `?preview=1` it answers, instead of the file, what the CSV for the same body would hold: `exported`, `total`, `limit`, `truncated`, the `reason` when it was cut short, and a `message`. `/managed/csv/{space}` also takes a saved query's record as its body. A [saved SQL query](#sql-over-sqlite-datasets) exports its own columns, with no preview, and any failure of one answers HTTP `400`. A query that fails, or that the caller may not run, answers its error (HTTP 400, 401 or 403) instead of a file. A file over 1,000 columns or 64 MiB is refused (`INVALID_DATA`). On `/managed/csv/{space}`, a query body naming another space is refused; one naming none takes the route's.
+
+```bash
+curl -X POST "$DMART/managed/csv" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -o orders.csv \
+  -d '{ "type": "search", "space_name": "shop", "subpath": "/orders", "limit": 2 }'
+```
+
+The same body sent to `/managed/csv?preview=1`:
+
+```
+// -> attributes: { "exported": 2, "total": 3, "limit": 2, "truncated": true, "reason": "limit",
+//                  "message": "The export holds 2 of 3 matching rows, as its limit of 2 asks." }
+```
 
 PUT `/managed/progress-ticket/{space}/{subpath}/{shortname}/{action}`
 
@@ -650,6 +878,14 @@ Gets the raw payload of a resource: an entry's payload body as JSON, or an attac
 
 An inline response carries `X-Frame-Options: SAMEORIGIN`; every other response of the API carries `X-Frame-Options: DENY`. Every payload carries a `Content-Security-Policy`: a sandboxing one, or, on a PDF shown inline, a strict one without `sandbox`, so the browser's viewer can open it. So only a page on the API's own origin can frame a payload: a front end on another origin cannot show a PDF or a video from this route in an `<iframe>`.
 
+```bash
+# an entry's payload body: {"status":"open","region":"north","total":90}
+curl "$DMART/managed/payload/content/shop/orders/order_3.json" -H "Authorization: Bearer $TOKEN"
+
+# an attachment's file: the subpath is the entry's, plus the entry's shortname
+curl "$DMART/managed/payload/media/shop/orders/order_3/invoice.pdf" -H "Authorization: Bearer $TOKEN" -o invoice.pdf
+```
+
 POST `/managed/resource_with_payload`
 
 Uploads a file as payload. Body: `multipart/form-data` with `payload_file`, `request_record` (the record, as a JSON file part), `space_name`, and an optional `sha`.
@@ -660,6 +896,39 @@ Uploads a file as payload. Body: `multipart/form-data` with `payload_file`, `req
 - **Not** `space`, `user`, `role`, `group` or `permission`: those are written through `/managed/request`, and this route answers them `NOT_SUPPORTED_TYPE` (217) before it reads the file.
 - **The record.** `request_record` is at most 1 MB, and a `uuid` in it must be a UUID (`INVALID_DATA`). Its `is_active`, a JSON boolean, is stored; without it the record is active.
 - **Checksum.** `payload.checksum` is the file's SHA-256. A `sha` that does not match it answers `INVALID_DATA`; one that matches is stored as `payload.client_checksum`.
+
+To attach `invoice.pdf` to the entry `/orders/order_3`, put the attachment's record in a file, `record.json`. Its `subpath` is the entry's subpath plus the entry's shortname:
+
+```json
+{
+  "resource_type": "media",
+  "subpath": "/orders/order_3",
+  "shortname": "invoice",
+  "attributes": { "is_active": true }
+}
+```
+
+```bash
+curl -X POST "$DMART/managed/resource_with_payload" -H "Authorization: Bearer $TOKEN" \
+  -F "space_name=shop" \
+  -F "request_record=@record.json;type=application/json" \
+  -F "payload_file=@invoice.pdf"
+```
+
+```json
+{
+  "status": "success",
+  "records": [
+    {
+      "resource_type": "media",
+      "subpath": "orders/order_3",
+      "shortname": "invoice",
+      "uuid": "e36a0de8-b22c-48d7-9873-d02796df9012",
+      "attributes": { "is_active": true, "revision": 0 }
+    }
+  ]
+}
+```
 
 POST `/managed/resources_from_csv/{resource_type}/{space}/{subpath}/{schema}`
 
@@ -672,9 +941,63 @@ Creates resources from a CSV file. Body: `multipart/form-data` with `resources_f
 - **Limits.** A file holds at most 100,000 rows, a row at most 1,000 columns, and a cell at most 1,048,576 characters; past either of the last two, the import stops with `INVALID_DATA`, keeping the rows before. Row numbers count rows, not lines, as a spreadsheet numbers them.
 - **Resuming.** An upload cut off at `REQUEST_TIMEOUT` answers `504`, with `inserted`, `failed_count`, `failed` (at most 1,000, with `failed_truncated: true` past that) and `resume_row` in `error.info`. Send the same file again with `?start_row=<resume_row>`, or send only the header and the rows still to do with `?first_row=<resume_row>`, which keeps row numbers counting in the original file.
 
+A file with one bad row, `orders.csv`, where the `order` schema types `total` as a number:
+
+```
+shortname,status,region,total
+order_1,open,south,40
+order_2,paid,north,70
+order_3,open,north,abc
+```
+
+```bash
+curl -X POST "$DMART/managed/resources_from_csv/content/shop/orders/order" \
+  -H "Authorization: Bearer $TOKEN" -F "resources_file=@orders.csv"
+```
+
+The two good rows are in, and the answer says what was wrong with the third (its `error` text is shortened here):
+
+```json
+{
+  "status": "success",
+  "attributes": {
+    "inserted": 2,
+    "failed_count": 1,
+    "failed": [
+      { "row": 3, "shortname": "order_3", "code": 402, "key": "total", "value": "abc",
+        "error": "payload failed schema validation: /total: type: Value is \"string\" but should be \"number\"" }
+    ]
+  }
+}
+```
+
 GET `/managed/entry/{resource_type}/{space}/{subpath}/{shortname}`
 
 Gets the metadata of a resource: the record's own JSON, not wrapped in the envelope, an entry's with its `revision`. `?retrieve_json_payload=true` adds the payload body, `?retrieve_attachments=true` the attachments the caller may read (none when the record's ACL denies the caller `query`), and `?retrieve_lock_status=true` the lock holder. `resource_type` may also be `space`, `user`, `role` or `permission`. A record that is missing, or that the caller may not read, answers `404`. A user read this way leaves out `last_login`, `last_failed_login`, `is_deleted` and `deleted_at`, as a listing does, and a soft-deleted account answers `404`. This route, `byuuid` and `byslug` read entries, not attachments: read an attachment through its parent's `retrieve_attachments`, a query of `type` `attachments`, or the payload route.
+
+```
+GET /managed/entry/content/shop/orders/order_3?retrieve_json_payload=true
+
+{
+  "uuid": "ffd9daf3-ad8e-420f-98f7-4a13503c74b3",
+  "shortname": "order_3",
+  "slug": "march-order",
+  "is_active": true,
+  "displayname": { "en": "Order 3" },
+  "tags": ["priority"],
+  "owner_shortname": "dmart",
+  "created_at": "2026-12-23T05:05:27.7545552",
+  "updated_at": "2026-12-23T05:05:27.7545554",
+  "payload": {
+    "content_type": "json",
+    "schema_shortname": "order",
+    "checksum": "9e7ccfbb330b84abfe7c715cae5deb068c2b8917242eb1ad986ebb5a4b218fd8",
+    "body": { "status": "open", "region": "north", "total": 90 }
+  },
+  "relationships": [],
+  "revision": 0
+}
+```
 
 GET `/managed/byuuid/{uuid}`
 
@@ -688,9 +1011,38 @@ GET `/managed/health/{health_type}/{space}`
 
 Runs the health checks on a space and answers `total_issues` and, for each check, its `name` and `count`; `hard` adds `samples` of the records found. Types: `soft`, `hard`. Global admins only.
 
+```
+GET /managed/health/soft/shop
+
+// the list of checks is shortened
+{
+  "status": "success",
+  "attributes": {
+    "space_name": "shop",
+    "health_type": "soft",
+    "total_issues": 0,
+    "checks": [
+      { "name": "orphan_attachments", "count": 0 },
+      { "name": "payload_schema_violations", "count": 0 }
+    ]
+  }
+}
+```
+
 PUT `/managed/lock/{resource_type}/{space}/{subpath}/{shortname}`
 
 **Acquires** an entry lock for the caller, held for `LOCK_PERIOD` seconds (300 by default), and answers `locked_by` and `lock_period`. It needs `lock` or `update` on the entry. An address with no entry can be locked too. Where the address alone would admit the lock but the entry's ACL, or a row filter of the caller's grants, refuses it, the answer is the one a lock of an empty address gets, and no lease is taken; a caller that can read the entry is refused `NOT_ALLOWED` instead. While a lock is held, `update` and `delete` from any user other than the lock holder are rejected; the holder may re-lock (extend) their own lock. An entry someone else has locked answers `LOCKED_ENTRY` (HTTP `423`). Query results can surface the current holder via `retrieve_lock_status` (see the `Query` shape above).
+
+```
+PUT /managed/lock/content/shop/orders/order_3
+// -> attributes: { "locked_by": "jane", "lock_period": 300 }
+
+// someone else asks for it -> HTTP 423
+// error: { "type": "db", "code": 31, "message": "already locked by jane" }
+
+// someone else updates it through /managed/request -> HTTP 400, code 430, and in error.info[0].failed:
+// { "record": "order_3", "error": "This entry is locked by jane", "error_code": 31 }
+```
 
 DELETE `/managed/lock/{space}/{subpath}/{shortname}`
 
@@ -702,19 +1054,25 @@ Reloads the in-process permissions and roles cache from the database, and drops 
 
 POST `/managed/execute/{task_type}/{space}`
 
-Runs a **saved query** task. The only defined `task_type` is `query`: DMART loads a saved query entry by `shortname`, parses its `payload.body` as a `Query`, and executes it. `query_overrides` merge into the loaded query, and any `$param` placeholders inside the query's `search` string (e.g. `@status:$state`) are substituted from the overrides; unresolved `@field:$param` fragments are stripped before execution. A [saved SQL query](#sql-over-sqlite-datasets) runs here too.
+Runs a **saved query**: the entry named by `shortname` and `subpath` in `{space}`, whose payload body is a `Query`. `task_type` is always `query`. [Saved queries](/query-search#saved-queries) covers saving one, its parameters and who may run it.
 
 ```json
 {
-  "shortname": "open_tickets",
-  "subpath": "/tasks",
-  "query_overrides": { "state": "open", "limit": 20 }
+  "shortname": "orders_by_status",
+  "subpath": "/queries",
+  "query_overrides": { "status": "open", "limit": 20 }
 }
 ```
 
+- **`query_overrides`** fill the `$name` parameters of the saved `search`, and `limit`, `offset`, `from_date` and `to_date` replace the query's own. Any other key is ignored. A plain `@field:$name` whose parameter is not sent is dropped from the search.
+- **`subpath`** is `/tasks` when it is left out.
+- **The record form**, `{"resource_type": "content", "subpath", "shortname", "attributes"}`, does the same, with the values in `attributes`.
+
+It answers as `/managed/query` does. A saved query that is missing, or that the caller may not read, is `SHORTNAME_DOES_NOT_EXIST` (404), a body that is not a query `INVALID_DATA`, and another `task_type` `NOT_SUPPORTED_TYPE`. A [saved SQL query](#sql-over-sqlite-datasets) and a [metric](#metrics) run here too.
+
 POST `/managed/apply-alteration/{space}/{alteration_name}`
 
-Runs a saved alteration: the entry `{alteration_name}` in the space's `/alterations` folder, whose body holds a `target_query` (on the same space) and a `patch`. Every entry the query returns (10, unless the query sets a `limit`) is updated with the patch, under the caller's own permissions. The answer counts `matched` and `updated`, and lists each entry that failed. An inactive alteration is refused (`NOT_ALLOWED`).
+Runs a saved bulk edit: the entry `{alteration_name}` in the space's `/alterations` folder. The request needs no body. See [Alterations](#alterations) for how to write one, and what it answers.
 
 GET `/managed/shortening/{space}/{**rest}`
 
@@ -807,7 +1165,7 @@ Describes one dataset, named and checked as in a query: `attributes.tables` list
 }
 ```
 
-It runs where saved queries run, `/managed/execute/query/{space}`, [`/public/execute/query/{space}`](#public-access-public) and `/managed/csv/{space}`, sent as `{"resource_type": "content", "subpath": "/queries", "shortname": "by_region", "attributes": {"region": "north"}}` or as `{"shortname", "subpath", "query_overrides"}`. The request's attributes fill the parameters over the body's `params`, and a numeric `limit` among them caps the rows. Every value is bound, so a caller, anonymous included, only fills in values: a value that reads like SQL is just text the query compares. It runs as its caller, who needs read access to the saved query and to every dataset it names, and answers as `/managed/data-asset/query` does. DMART needs no `sql_query` schema: a name with no schema in the space's `/schema` folder is saved unchecked, so a space adds one only to check its saved queries.
+It runs where saved queries run, `/managed/execute/query/{space}`, [`/public/execute/query/{space}`](#public-access-public) and `/managed/csv/{space}`, sent as `{"resource_type": "content", "subpath": "/queries", "shortname": "by_region", "attributes": {"region": "north"}}` or, except for the CSV, as `{"shortname", "subpath", "query_overrides"}`. The request's attributes fill the parameters over the body's `params`, and a numeric `limit` among them caps the rows. Every value is bound, so a caller, anonymous included, only fills in values: a value that reads like SQL is just text the query compares. It runs as its caller, who needs read access to the saved query and to every dataset it names, and answers as `/managed/data-asset/query` does. DMART needs no `sql_query` schema: a name with no schema in the space's `/schema` folder is saved unchecked, so a space adds one only to check its saved queries.
 
 ### Metrics
 
@@ -844,11 +1202,76 @@ It runs where saved queries run, `/managed/execute/query/{space}`, `/public/exec
                   "from_date": "2026-11-01", "limit": 100 } }
 ```
 
+The answer, each week named by its Monday:
+
+```json
+{
+  "status": "success",
+  "records": [
+    { "resource_type": "content", "shortname": "open_tickets", "subpath": "/support/tickets",
+      "attributes": { "created": "2026-11-02", "priority": "high", "value": 14 } },
+    { "resource_type": "content", "shortname": "open_tickets", "subpath": "/support/tickets",
+      "attributes": { "created": "2026-11-02", "priority": "urgent", "value": 3 } }
+  ],
+  "attributes": { "total": 2, "returned": 2, "metric": "open_tickets", "measure": "count",
+                  "by": ["created:week", "priority"], "truncated": false, "unit": "tickets" }
+}
+```
+
 - `by`: dimension names, as a list or one comma-separated string. A date dimension takes a period, `name:day`, `week`, `month` or `year`, month when none is given. With no `by`, the answer is one row.
 - `where`: a value per dimension, or several joined by `|`. A value must be plain (letters, digits, `_`, `-` and `.`), so it cannot add search terms. A date dimension is narrowed with `from_date` and `to_date` instead.
 - `limit`: the most groups. An anonymous caller can lower it, not raise it.
 
 It is one aggregation, run as the caller: every permission and row filter applies, and a caller who may read the metric but not its folder counts nothing. Each row's attributes hold the dimensions by name and `value`. Dates come oldest first; otherwise the largest value comes first. The answer's attributes name the `metric`, its `measure`, the `by` it was cut by, its `unit`, and `truncated` when the limit cut the groups. A dimension or `where` the metric does not define, a period on a dimension that is not a date, or a body that is not a metric answers `INVALID_DATA`, naming what is wrong. DMART needs no `metric` schema, as it needs no `sql_query` one. MCP's `dmart_ontology` lists a space's metrics, and the catalog draws one as a chart.
+
+### Alterations
+
+An alteration is a bulk edit kept as an entry: a query that picks the records and a patch to apply to each, run by name. It is a `content` entry in the space's `/alterations` folder, not an attachment of the `alteration` type:
+
+```json
+POST /managed/request
+{
+  "space_name": "shop",
+  "request_type": "create",
+  "records": [
+    {
+      "resource_type": "content",
+      "subpath": "/alterations",
+      "shortname": "close_paid",
+      "attributes": {
+        "is_active": true,
+        "payload": {
+          "content_type": "json",
+          "body": {
+            "target_query": {
+              "type": "search",
+              "space_name": "shop",
+              "subpath": "/orders",
+              "search": "@payload.body.status:paid",
+              "limit": 100
+            },
+            "patch": { "payload": { "body": { "status": "closed" } } }
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+- **`target_query`** is a [`Query`](#query) on the alteration's own space; one that names another space is refused (`NOT_ALLOWED`). Without a `limit` it takes 10 records, so set one.
+- **`patch`** holds attributes as an `update` takes them. A payload body in it is merged, so this one changes `status` and leaves the rest of each order as it was.
+
+Run it with POST `/managed/apply-alteration/shop/close_paid`:
+
+```json
+{
+  "status": "success",
+  "attributes": { "alteration": "close_paid", "matched": 1, "updated": 1, "failed_count": 0 }
+}
+```
+
+It runs as whoever calls it: they must be able to read the alteration, it changes only the records they could list and update themselves, and each change is in that record's history under their name. A record that could not be updated is listed in `failed` with its `shortname`, `subpath`, `error` and `code`, and the others still go through. An alteration with `is_active: false` is refused (`NOT_ALLOWED`). One the caller cannot read answers as if it were not there (`SHORTNAME_DOES_NOT_EXIST`).
 
 ## Public Access `/public`
 
@@ -864,6 +1287,11 @@ GET `/public/query/{type}/{space}/{subpath}`
 
 Public query via URL params: `limit`, `offset` and `search`.
 
+```
+GET /public/query/search/shop/orders?limit=1&search=@payload.body.status:open
+// -> the records, and attributes: { "total": -1, "returned": 1 }
+```
+
 GET `/public/entry/{resource_type}/{space}/{subpath}/{shortname}`
 
 Retrieves a public entry, as `/managed/entry` returns it (without the lock status).
@@ -874,11 +1302,11 @@ Retrieves a public payload, served as `/managed/payload` serves it.
 
 POST `/public/submit/{space}/{**rest}`
 
-Submits data to a public endpoint (e.g. a form). The path takes three forms: `/public/submit/{space}/{schema}/{subpath}`, `/public/submit/{space}/{resource_type}/{schema}/{subpath}`, and, for tickets, `/public/submit/{space}/ticket/{workflow}/{schema}/{subpath}`. The segment after the space is the resource type only when it is `content` or `ticket`; otherwise it is the schema and the type is `content`. The `space.schema` pair must be listed in `ALLOWED_SUBMIT_MODELS`, which is empty — closed — by default, and is matched exactly, case included. The anonymous user still needs a `create` grant there. The entry is created inactive, owned by `anonymous`, under a name the server picks, and the answer carries its `uuid` and `shortname`. The body becomes the entry's `payload.body` and sets nothing else: a field in it named `shortname` or `owner_group_shortname` is data like any other.
+Submits data to a public endpoint (e.g. a form); [Public forms](#public-forms) sets one up step by step. The path takes three forms: `/public/submit/{space}/{schema}/{subpath}`, `/public/submit/{space}/{resource_type}/{schema}/{subpath}`, and, for tickets, `/public/submit/{space}/ticket/{workflow}/{schema}/{subpath}`. The segment after the space is the resource type only when it is `content` or `ticket`; otherwise it is the schema and the type is `content`. The `space.schema` pair must be listed in `ALLOWED_SUBMIT_MODELS`, which is empty — closed — by default, and is matched exactly, case included. The anonymous user still needs a `create` grant there. The entry is created inactive, owned by `anonymous`, under a name the server picks, and the answer carries its `uuid` and `shortname`. The body becomes the entry's `payload.body` and sets nothing else: a field in it named `shortname` or `owner_group_shortname` is data like any other.
 
 POST `/public/attach/{space}`
 
-Attaches an attachment (a comment, media, a reaction, …) to a record anonymously, in a space `ALLOWED_SUBMIT_MODELS` names. Body: `multipart/form-data` with `record` (the attachment's record, as JSON) and an optional `payload_file`. A schema it names must form a listed `space.schema` pair. It takes only a `comment`, `reply`, `reaction`, `media`, `json` or `share` attachment, and only on a record the anonymous user may read (`NOT_ALLOWED` otherwise). What it creates is inactive, owned by `anonymous`, under a name the server picks.
+Attaches an attachment (a comment, media, a reaction, …) to a record anonymously (see [Public forms](#public-forms) for the grants it needs), in a space `ALLOWED_SUBMIT_MODELS` names. Body: `multipart/form-data` with `record` (the attachment's record, as JSON) and an optional `payload_file`. A schema it names must form a listed `space.schema` pair. It takes only a `comment`, `reply`, `reaction`, `media`, `json` or `share` attachment, and only on a record the anonymous user may read (`NOT_ALLOWED` otherwise). What it creates is inactive, owned by `anonymous`, under a name the server picks.
 
 POST `/public/resource_with_payload`
 
@@ -886,7 +1314,7 @@ Anonymous variant of `/managed/resource_with_payload`. Like `/public/submit`, it
 
 POST `/public/execute/{task_type}/{space}`
 
-Runs a saved query task (see `/managed/execute`) as the anonymous user, who only fills in the stored search's values:
+Runs a [saved query](/query-search#publish-one), sent as to `/managed/execute`, as the anonymous user, who only fills in the stored search's values:
 
 - **A `$parameter` value** may hold only letters, digits, `_`, `-` and `.`, with `|` between several values (`open|closed`). Any other character, such as a space, `@`, `:`, `*` or a bracket, is refused, since it could add search terms or widen the match.
 - **A stored search with parameters** is refused when the caller fills none of them, or when dropping the ones left unfilled, or filled with an empty value, would leave it with no search at all, which would list the whole folder.
@@ -901,6 +1329,25 @@ GET `/public/client-config`
 
 The server's values a frontend needs, for one that DMART does not serve itself: `otp_length`, `otp_resend_after`, `otp_token_ttl`, `max_upload_size_mb`, `default_query_limit`, `max_query_limit`, `ui_list_limit`, `password_rule_custom` and, when one is set, `password_hint`, `username_rule_custom` and, when one is set, `username_hint`, `sign_up_open` (whether anyone may make their own account: `IS_REGISTRABLE` with a channel in `REGISTRATION_ENABLED_CHANNELS`), plus `backend_timeout` in milliseconds (`REQUEST_TIMEOUT` plus 5 s), a floor for the client's own timeout.
 
+```json
+{
+  "status": "success",
+  "attributes": {
+    "backend_timeout": 40000,
+    "otp_length": 6,
+    "otp_resend_after": 60,
+    "otp_token_ttl": 300,
+    "max_upload_size_mb": 50,
+    "default_query_limit": 10,
+    "max_query_limit": 10000,
+    "ui_list_limit": 1000,
+    "sign_up_open": false,
+    "password_rule_custom": false,
+    "username_rule_custom": false
+  }
+}
+```
+
 GET `/public/byuuid/{uuid}`
 
 Gets a public entry by UUID, answered as `/managed/byuuid` answers.
@@ -908,6 +1355,91 @@ Gets a public entry by UUID, answered as `/managed/byuuid` answers.
 GET `/public/byslug/{slug}`
 
 Gets a public entry by slug, answered as `/managed/byslug` answers.
+
+### Public forms
+
+A contact form, a survey or a comment box can write to DMART with no account and no code on the server. Nothing is open until you allow it in two places, the settings and a permission.
+
+**1. Allow the pair.** In `config.env`, list the space and the schema the form's data must match, then restart. The schema must exist in the space, or every submission is refused with `OBJECT_NOT_FOUND`:
+
+```
+ALLOWED_SUBMIT_MODELS="shop.feedback"
+```
+
+**2. Let anonymous callers create there.** Give the folder a permission that holds only `create`, so visitors can send an entry and never read one:
+
+```json
+POST /managed/request
+{
+  "space_name": "management",
+  "request_type": "create",
+  "records": [
+    {
+      "resource_type": "permission",
+      "subpath": "/permissions",
+      "shortname": "feedback_form",
+      "attributes": {
+        "is_active": true,
+        "subpaths": { "shop": ["feedback"] },
+        "resource_types": ["content"],
+        "actions": ["create"]
+      }
+    }
+  ]
+}
+```
+
+Then add it to the `world` role the anonymous user holds. An update replaces the whole list, so keep what is already in it:
+
+```json
+POST /managed/request
+{
+  "space_name": "management",
+  "request_type": "update",
+  "records": [
+    {
+      "resource_type": "role",
+      "subpath": "/roles",
+      "shortname": "world",
+      "attributes": { "permissions": ["world", "feedback_form"] }
+    }
+  ]
+}
+```
+
+**3. Send the form.** The body is the data itself, posted to `/public/submit/{space}/{schema}/{subpath}`:
+
+```bash
+curl -X POST "$DMART/public/submit/shop/feedback/feedback" \
+  -H "Content-Type: application/json" -d '{ "message": "Fast delivery", "rating": 5 }'
+```
+
+The answer, shortened:
+
+```json
+{
+  "status": "success",
+  "records": [
+    { "resource_type": "content", "subpath": "feedback", "shortname": "8650a40e",
+      "attributes": { "is_active": false,
+        "payload": { "content_type": "json", "schema_shortname": "feedback",
+          "body": { "message": "Fast delivery", "rating": 5 } } } }
+  ],
+  "attributes": { "uuid": "2e54754c-6bcd-4ddd-a89e-61d44bef4885", "shortname": "8650a40e" }
+}
+```
+
+Data that does not match the schema answers `INVALID_DATA`, a pair that is not listed "Selected location is not allowed" (206), and a folder with no grant `NOT_ALLOWED`.
+
+**4. Review what came in.** Every submission is inactive and owned by `anonymous`. List the new ones with a query on the folder with `"search": "@is_active:false"`, and accept one by updating it to `"is_active": true`.
+
+**Comments from visitors** go through `/public/attach`. The anonymous user needs `create` on the `comment` type at the folder, and `view` on the record being commented on:
+
+```bash
+curl -X POST "$DMART/public/attach/shop" \
+  -F 'record={ "resource_type": "comment", "subpath": "/orders/order_3", "shortname": "auto",
+      "attributes": { "payload": { "content_type": "json", "body": { "body": "When will it ship?" } } } }'
+```
 
 ## System Info `/info`
 
@@ -1170,6 +1702,18 @@ POST `/broadcast-to-channels`
 
 Broadcasts a message to subscribers of one or more channels. Global admins only.
 
+```
+POST /send-message/jane
+{ "type": "note", "message": { "text": "Your export is ready" } }
+
+POST /broadcast-to-channels
+{ "type": "note", "channels": ["shop:/orders:__ALL__:__ALL__:__ALL__"],
+  "message": { "text": "Orders close at 18:00" } }
+
+// both answer { "status": "success", "message_sent": true }, false when no one was connected to hear it
+// the client receives { "type": "note", "message": { ... } }
+```
+
 GET `/ws-info`
 
 Returns information about active WebSocket connections. Global admins only.
@@ -1193,6 +1737,22 @@ DMART ships a built-in **MCP server** (Streamable HTTP transport; MCP 2025-11-25
 POST `/mcp`
 
 Sends a JSON-RPC MCP request (initialize, list/call tools, etc.).
+
+A session starts with `initialize`. Its answer carries an `Mcp-Session-Id` header, which every later request sends back:
+
+```bash
+curl -i -X POST "$DMART/mcp" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-11-25", "capabilities": {},
+                    "clientInfo": { "name": "curl", "version": "1" } } }'
+
+curl -X POST "$DMART/mcp" -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: <id>" \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "dmart_query",
+                    "arguments": { "space_name": "shop", "subpath": "/orders", "limit": 5 } } }'
+```
 
 GET `/mcp`
 

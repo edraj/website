@@ -39,6 +39,8 @@ Finding information is effortless with DMART's robust search engine.
 
 - **Native SQL Search:** Search runs inside the database — full-text and trigram indexes on PostgreSQL, FTS5 on SQLite — with no separate search cluster. Semantic search is available on PostgreSQL with pgvector and an embedding API.
 
+- **Saved Queries:** Keep a query as an entry, with parameters for callers to fill in, and run it by name from an app, a CSV export or an AI agent. It always runs with the caller's own permissions, and can be published for visitors who are not signed in (see [Saved queries](/query-search#saved-queries)).
+
 - **SQL over SQLite datasets:** A SQLite file stored as a data asset can be queried with one read-only `SELECT`, alone or joined with others and with a folder's live entries, by anyone who may download it, and a saved SQL query can be published for callers to fill in. Off unless `DATA_ASSET_SQL=true` (see [SQL over SQLite datasets](/api-docs#sql-over-sqlite-datasets)).
 
 ## 3. Collaboration & Workflow Automation
@@ -71,6 +73,8 @@ Security is granular and configurable to match organizational needs.
 
 - **Spaces:** Distinct workspaces to isolate data and projects.
 
+- **Safe Content Display:** cxb and catalog clean an entry's HTML and Markdown before drawing it, so stored content cannot run a script, show a form or cover the page (see [Payload](/data-model#5-payload--type-specific-fields)).
+
 - **Role-Based Access Control (RBAC):** Define roles (e.g., Admin, Editor, Viewer) with specific permissions.
 
 - **Granular Permissions:** Control access at the folder or even individual entry level (Create, Read, Update, Delete), down to individual fields, and limit what a role reads and writes to the records that match a filter.
@@ -100,6 +104,10 @@ sequenceDiagram
 ```
 
 - **RESTful API:** A comprehensive, documented API for interacting with every aspect of the platform.
+
+- **Public Forms:** A contact form, survey or comment box can write to DMART with no account and no server code. Each submission is checked against a schema and waits, inactive, for review (see [Public forms](/api-docs#public-forms)).
+
+- **Bulk Edits:** Keep an edit as an entry, a query plus a patch, and apply it to every record it matches with one call (see [Alterations](/api-docs#alterations)). CSV files load and update entries in bulk too, and report the rows that failed.
 
 - **Plugin Architecture:** Extend functionality with custom plugins for logic, validation, or external integrations.
 
