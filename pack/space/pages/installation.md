@@ -13,6 +13,12 @@ Every way can run on SQLite, with nothing else to install. PostgreSQL is optiona
 
 The package repositories at `packages.imx.sh` are signed and carry the five most recent releases. Prefer them to a downloaded file: upgrades arrive through the package manager, and the index is signed, so a tampered mirror fails instead of installing.
 
+The key at `https://packages.imx.sh/dmart.asc` signs every RPM and the RPM and DEB indexes. Before you trust it, check that its fingerprint is `9284 87D2 5990 79CC 2B2D  6798 4FDF 58FB 6E9F 83BD`:
+
+```bash
+curl -fsSL https://packages.imx.sh/dmart.asc | gpg --show-keys --with-fingerprint
+```
+
 **Fedora and RHEL 9 (dnf):**
 
 ```bash
