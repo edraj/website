@@ -20,13 +20,13 @@ A cwd-relative `./config.env` is _not_ looked up implicitly. Because the file ma
 
 **Frontends read the server's values.** The `config.json` DMART serves cxb and catalog carries `OTP_LENGTH`, `ALLOW_OTP_RESEND_AFTER`, `OTP_TOKEN_TTL`, `MAX_UPLOAD_SIZE_MB`, `DEFAULT_QUERY_LIMIT`, `MAX_QUERY_LIMIT`, `UI_LIST_LIMIT`, and whether the password and username rules are custom (`password_rule_custom`, `username_rule_custom`), with their hints (`password_hint`, `username_hint`), and `sign_up_open`, true with `IS_REGISTRABLE` and a channel in `REGISTRATION_ENABLED_CHANNELS`: catalog offers sign-up only then. A frontend DMART does not serve can read the same from `GET /public/client-config`. The `backend_timeout` in that `config.json` is at least `REQUEST_TIMEOUT` + 5 seconds, so the server's own timeout answer arrives before the frontend gives up.
 
-**The frontends' own `config.json`.** DMART serves cxb and catalog the first it finds of: the file named by `--cxb-config` (or `DMART_CXB_CONFIG`), `~/.dmart/config.json`, and the copy built into each app. Its keys are `title`, `footer`, `short_name`, `display_name`, `description`, `default_language`, `languages` and `backend`, plus catalog's switches `enable_websocket`, `enable_messaging`, `enable_surveys`, `enable_poll`, `enable_reaction_and_comment`, `enable_public_view` and `enable_notifications`. A catalog DMART does not serve offers sign-up only when its own file says `"sign_up_open": true`. A blank `backend` means the page's own origin. Any other value must be a path under the page's own origin: both apps authenticate by a `SameSite=Lax` cookie, and on a sibling subdomain they read with it but cannot write (see [Base URL & Authentication](/api-docs#base-url--authentication)). cxb draws schema and workflow diagrams in the browser with Mermaid. With `plantuml_server` set, it shows that PlantUML server's drawing instead; that server must be reached under DMART's own origin (an absolute URL such as `https://dmart.example.com/plantuml`), since the page loads images from its own origin only.
+**The frontends' own `config.json`.** DMART serves cxb and catalog the first it finds of: the file named by `--cxb-config` (or `DMART_CXB_CONFIG`), `~/.dmart/config.json`, and the copy built into each app. Catalog looks in two places of its own before those: the file named by `--catalog-config` (or `DMART_CAT_CONFIG`), then `~/.dmart/cat-config.json`. Either gives catalog a different file from cxb's, and wins over the shared file even when `--cxb-config` named it; cxb reads neither. Like `DMART_CXB_CONFIG`, `DMART_CAT_CONFIG` is a variable of the server's environment, not a `config.env` key, where it would stop the start as an unknown one. The file's keys are `title`, `footer`, `short_name`, `display_name`, `description`, `default_language`, `languages` and `backend`, plus catalog's switches `enable_websocket`, `enable_messaging`, `enable_surveys`, `enable_poll`, `enable_reaction_and_comment`, `enable_public_view` and `enable_notifications`. A catalog DMART does not serve offers sign-up only when its own file says `"sign_up_open": true`. A blank `backend` means the page's own origin. Any other value must be a path under the page's own origin: both apps authenticate by a `SameSite=Lax` cookie, and on a sibling subdomain they read with it but cannot write (see [Base URL & Authentication](/api-docs#base-url--authentication)). cxb draws schema and workflow diagrams in the browser with Mermaid. With `plantuml_server` set, it shows that PlantUML server's drawing instead; that server must be reached under DMART's own origin (an absolute URL such as `https://dmart.example.com/plantuml`), since the page loads images from its own origin only.
 
 ## General Configuration
 
 | Setting | Description | Default |
 |---|---|---|
-| `APP_URL` | Public base URL of the server, put in front of the short links `/managed/shortening/…` hands out. Empty makes them host-relative. | `""` |
+| `APP_URL` | Public base URL of the server, put in front of the short links `/managed/shortening/…` hands out. Empty makes them host-relative. An `https://` one also tells DMART which requests a TLS proxy passed on (see [HTTPS behind a proxy](#https-behind-a-proxy)). | `""` |
 | `MAX_QUERY_LIMIT` | Hard cap on the number of records returned by a query. A `limit` of `-1` asks for it. | `10000` |
 | `DEFAULT_QUERY_LIMIT` | Page size of a query that omits `limit`: the managed and public query routes, CSV, export, Parquet export and the MCP tools (which stop at 50). Above `MAX_QUERY_LIMIT` it is cut to the cap, with a startup warning. | `10` |
 | `UI_LIST_LIMIT` | How many items cxb and catalog ask for when they load a whole list rather than a page: spaces, a space's folders, the schema, workflow, role, group and permission pickers, notifications and comments. Never above `MAX_QUERY_LIMIT`. | `1000` |
@@ -44,7 +44,7 @@ A cwd-relative `./config.env` is _not_ looked up implicitly. Because the file ma
 | `JQ_MAX_CONCURRENCY` | How many `jq` subprocesses may run at once, process-wide; `/public/query` and `/public/execute` draw from a pool of their own, at most 2 (see [jq](/query-search)) | `4` |
 | `JQ_QUEUE_TIMEOUT_SECONDS` | Seconds a request waits for a free `jq` slot before it fails | `5` |
 
-**Outbound calls** have timeouts of their own, each 1–3600 seconds: `SMTP_TIMEOUT`, `SMS_TIMEOUT`, `OAUTH_TIMEOUT` and `EMBEDDING_TIMEOUT`, listed with their services below. Startup warns when one of them, times the calls a request makes in a row (up to three for a social sign-in), is not shorter than `REQUEST_TIMEOUT`: the request's own deadline would cut it off first, and the client would get a bare timeout instead of the call's error.
+**Outbound calls** (see also [What DMART connects to](#what-dmart-connects-to)) have timeouts of their own, each 1–3600 seconds: `SMTP_TIMEOUT`, `SMS_TIMEOUT`, `OAUTH_TIMEOUT` and `EMBEDDING_TIMEOUT`, listed with their services below. Startup warns when one of them, times the calls a request makes in a row (up to three for a social sign-in), is not shorter than `REQUEST_TIMEOUT`: the request's own deadline would cut it off first, and the client would get a bare timeout instead of the call's error.
 
 ## Server & Network
 
@@ -55,11 +55,40 @@ A cwd-relative `./config.env` is _not_ looked up implicitly. Because the file ma
 | `CXB_URL` | URL path prefix for the embedded CXB admin SPA. Set to `/` to serve it at the root. A prefix holding `..`, `//`, a space, a quote, `<`, `>`, `?`, `#` or `\` stops startup. | `"/cxb"` |
 | `CAT_URL` | URL path prefix for the embedded Catalog SPA, under the same rule as `CXB_URL` | `"/cat"` |
 | `ALLOWED_CORS_ORIGINS` | Comma-separated origins allowed to make cross-site requests, each `scheme://host[:port]`. Empty allows only the same-host origin. `*`, `null`, or an entry with a path, query or user name stops startup. | `""` |
-| `TRUSTED_PROXIES` | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is trusted (for real client IP behind nginx/an LB). Loopback is always trusted. An entry that does not parse, or a `/0` range, stops startup. A CIDR entry must name the network address: `10.0.0.0/24`, not `10.0.0.5/24`. | `""` |
+| `TRUSTED_PROXIES` | Comma-separated IPs/CIDRs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted (for the real client IP, and whether the client came over HTTPS, behind nginx/an LB). Loopback is always trusted. An entry that does not parse, or a `/0` range, stops startup. A CIDR entry must name the network address: `10.0.0.0/24`, not `10.0.0.5/24`. | `""` |
 | `FORWARDED_FOR_HOP_COUNT` | Number of proxy hops in front of DMART. At least 1: 0 counts as 1. | `1` |
-| `OTLP_ENDPOINT` | OpenTelemetry collector endpoint for metrics/traces. Empty disables observability entirely. | `""` |
+| `OTLP_ENDPOINT` | OpenTelemetry collector endpoint for metrics/traces, an absolute `http://` or `https://` URL; anything else stops startup (see [What DMART connects to](#what-dmart-connects-to)). Empty disables observability entirely. | `""` |
 
 With `ASPNETCORE_URLS` set in the environment, that names the listen address instead of `LISTENING_HOST` and `LISTENING_PORT`. `dmart selfcheck`, and `dmart cli` given no URL, reach the server at `LISTENING_HOST`:`LISTENING_PORT` from the same `config.env`, reading a wildcard host such as `0.0.0.0` as `127.0.0.1`. Signing in without a password, with a token minted from this `config.env`, they send that token only to that address or a loopback one (`localhost`, `127.0.0.0/8`, `::1`), and refuse any other URL before a token is minted (see [CLI](/cli#19-cli)).
+
+### HTTPS behind a proxy
+
+Behind a reverse proxy that terminates TLS, requests reach DMART as plain HTTP. It takes such a request as HTTPS when either holds:
+
+- **The proxy says so:** the request comes through an address in `TRUSTED_PROXIES`, or a loopback one, with `X-Forwarded-Proto: https`.
+- **The host says so:** the request is for the host that `APP_URL`, `OIDC_ISSUER` or `JWT_ISSUER` names as an `https://` URL, with that URL's port or with none.
+
+On such a request the session and device cookies are `Secure`, the `backend` in the frontends' `config.json` is an `https://` address, and the response carries `Strict-Transport-Security: max-age=31536000; includeSubDomains`. A browser that sees that header insists on HTTPS for the host and all its subdomains for a year, so with `APP_URL="https://example.com"` it covers every `*.example.com` site, DMART's or not.
+
+Any other host, an IP address or an explicit port, such as `http://dmart.example:8282`, stays plain HTTP, so an internal address keeps working beside the public one. Plain HTTP straight to port 80 of the public host does not: the browser drops the `Secure` cookie, and nobody can sign in there.
+
+### What DMART connects to
+
+Over HTTP, DMART calls the SMS gateway, the embeddings endpoint, the OpenTelemetry collector, a replica's primary, and Google, Facebook and Apple. Each address is a setting or a constant: no API caller can name one, and a JSON Schema `$ref` is never fetched.
+
+- **Checked at start.** `EMBEDDING_API_URL`, `OTLP_ENDPOINT` and, with SMS on and not mocked, `SEND_SMS_OTP_API` and `SEND_SMS_API` must each be an absolute `http://` or `https://` URL without a fragment. Otherwise DMART refuses to start and names the setting. `EMBEDDING_API_URL` also takes `mock://`, for tests.
+- **No redirects.** An address that answers with a redirect is not followed there, so set each one to its final URL. An SMS gateway that moved from `http://` to `https://` stops delivering until its setting says `https://`.
+- **No link-local or cloud-metadata address:** `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `fd20:ce::254` and `100.100.100.200`. A setting that names one stops startup, `DIRECTORY_REPLICA_OF` included, and a host name that resolves only to such addresses fails when it is called. Loopback, `0.0.0.0` and private addresses are called as usual. Under rootless Podman 5.3 or later with pasta, `host.containers.internal` is `169.254.1.2`, so reach a service on the container's host by the host's own address.
+- **Through a proxy** (`HTTPS_PROXY` and the like), the proxy's address is the one checked.
+- **The collector** is called by OpenTelemetry's own client: its URL is checked at start, but the redirect rule and the check on what a name resolves to do not cover it.
+
+To check a gateway before relying on it (a 3xx prints the address to use instead):
+
+```bash
+curl -s -o /dev/null -X POST -w '%{http_code} %{redirect_url}\n' "$SEND_SMS_OTP_API"
+```
+
+When a gateway answers an error, DMART logs the first 1,000 characters of the answer with the message, and any one-time code in it, cut out, and names the gateway's address without its query string.
 
 ## Database & Storage
 
@@ -349,8 +378,8 @@ Email and SMS each have an on/off switch, `IS_SMTP_ENABLED` and `IS_SMPP_ENABLED
 | Setting | Description | Default |
 |---|---|---|
 | `IS_SMPP_ENABLED` | SMS on (`true`) or off (`false`). Unset, SMS is on exactly when `SEND_SMS_OTP_API` or `SEND_SMS_API` is set. | `""` (follows the endpoints) |
-| `SEND_SMS_OTP_API` | POST endpoint for OTP SMS delivery. With SMS switched on and no endpoint, nothing is sent and a code is logged only at `debug` level. | `""` |
-| `SEND_SMS_API` | POST endpoint for general SMS delivery | `""` |
+| `SEND_SMS_OTP_API` | POST endpoint for OTP SMS delivery, the gateway's final address: a redirect is not followed, and the message is dropped with an error in the log (see [What DMART connects to](#what-dmart-connects-to)). With SMS switched on and no endpoint, nothing is sent and a code is logged only at `debug` level. | `""` |
+| `SEND_SMS_API` | POST endpoint for general SMS delivery, under the same rules | `""` |
 | `SMS_SENDER` | Optional sender ID / from-name inlined into the SMS request body | `""` |
 | `SMPP_AUTH_KEY` | Value of the `auth-key` header sent to the SMS gateway. Blank, no SMS is sent. | `""` |
 | `SMS_TIMEOUT` | Seconds a call to either SMS endpoint may take before the send counts as failed | `15` |
@@ -396,7 +425,7 @@ When the `pgvector` extension is installed _and_ `EMBEDDING_API_URL` is set, DMA
 
 | Setting | Description | Default |
 |---|---|---|
-| `EMBEDDING_API_URL` | Embeddings endpoint. Empty keeps semantic search off. | `""` |
+| `EMBEDDING_API_URL` | Embeddings endpoint, under the rules of [What DMART connects to](#what-dmart-connects-to). Empty keeps semantic search off. | `""` |
 | `EMBEDDING_API_KEY` | Bearer token for the embeddings endpoint | `""` |
 | `EMBEDDING_MODEL` | Model name sent in the request body | `"text-embedding-3-small"` |
 | `EMBEDDING_TIMEOUT` | Seconds one embedding call may take. A semantic search that runs out fails; a write still succeeds, leaving the entry unembedded. | `10` |
@@ -422,7 +451,7 @@ DMART can serve its users as a read-only LDAP directory, keep a replica of anoth
 | `DIRECTORY_FEED_READERS` | On a primary: bot users that may read `/managed/directory-feed`. Empty turns the feed off. It carries password hashes, except those of admin accounts, accounts holding a global admin's grant, and bots that read the feed or hold roles without being an LDAP service account or SSH reader. | `""` |
 | `DIRECTORY_FEED_IP_ALLOWLIST` | On a primary: the addresses and CIDR ranges the feed answers, comma-separated. Empty: any address. An entry that does not parse stops startup. | `""` |
 | `DIRECTORY_FEED_ALLOW_HTTP` | On a primary: serve the feed over plain `http` to a peer that is not on loopback, only together with `DIRECTORY_FEED_IP_ALLOWLIST`; without both, such a peer is answered 403. Only over a private link such as WireGuard. | `false` |
-| `DIRECTORY_REPLICA_OF` | On a replica: the primary's base URL, `https` unless it is a loopback address. Redirects are not followed. Empty = not a replica. | `""` |
+| `DIRECTORY_REPLICA_OF` | On a replica: the primary's base URL, `https` unless it is a loopback address. Redirects are not followed, and a link-local or cloud-metadata address stops startup. Empty = not a replica. | `""` |
 | `DIRECTORY_REPLICA_ALLOW_PLAINTEXT_HTTP` | On a replica: accept an `http://` `DIRECTORY_REPLICA_OF` that is not loopback, which otherwise stops startup. Only over a private link such as WireGuard. | `false` |
 | `DIRECTORY_REPLICA_SHORTNAME` / `DIRECTORY_REPLICA_PASSWORD` | The bot account the replica signs in to the primary as | `""` |
 | `DIRECTORY_REPLICA_INTERVAL_SECONDS` | Seconds between polls of the primary | `30` |

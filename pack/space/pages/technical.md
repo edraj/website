@@ -49,6 +49,8 @@ DMART ships two **Svelte 5 + Vite** single-page apps that are **embedded directl
 
 - **Catalog (`/cat`):** a user-facing app for browsing and publishing entries, with threaded comments and reactions, messaging, polls, surveys and notifications, and catalogs: folders shown as tables, boards, calendars, galleries or graphs, linked items, pages of live data, and meetings with their action items.
 
+- **Configuration:** the two apps share one `config.json` for titles, languages and switches, and Catalog can have one of its own (`--catalog-config`; see [Settings](/settings#loading-order)).
+
 - **Under the hood:** Svelte 5, @roxi/routify v3, Vite, Tailwind CSS with Flowbite, and Svelte stores for state.
 
 ## 3. Data Model

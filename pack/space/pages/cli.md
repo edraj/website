@@ -18,11 +18,15 @@ Starts the DMART HTTP server (ASP.NET Core Minimal APIs on Kestrel). `serve` als
 
 **Options:**
 
-- `--cxb-config <path>`: Path to the CXB admin UI `config.json` file.
+- `--cxb-config <path>`: Path to the CXB admin UI `config.json` file. Catalog is served it too, unless it has a file of its own.
+- `--catalog-config <path>`: Path to a `config.json` for Catalog alone.
 
 ```
 dmart serve --cxb-config my_cxb_config.json
+dmart serve --cxb-config my_cxb_config.json --catalog-config my_catalog_config.json
 ```
+
+See [Loading Order](/settings#loading-order) for where each app looks when neither is given.
 
 ### 2. migrate
 
@@ -75,7 +79,7 @@ Loads a zip or folder export into the database. By default, existing rows are sk
 
 - `--space=NAME --subpath=PATH`: drop a folder of content into an existing space at that subpath. A user, role, group, permission or space record in the folder stops the import.
 
-- `--spaces=a,b`: import only these spaces from a folder of spaces.
+- `--spaces=a,b`: import only these spaces from a folder of spaces. Each must be in the folder (its `.dm/meta.space.json`) or already on the instance, so a folder can carry a space's records, such as management's roles and permissions, without the space itself. A name found in neither place is refused before anything is written.
 
 - `--since=ISO-DATE`: skip entries whose files are older than the date.
 
@@ -89,6 +93,8 @@ Loads a zip or folder export into the database. By default, existing rows are sk
 
 - `--parquet`: load a Parquet export. `-r` and `--drop-indexes` apply; afterwards the database is checked against the archive, which `--no-verify` skips.
 
+**Checks.** Unless `--no-validate` is given, each JSON body is checked against the schema it names, compiled as the server compiles it. A row that breaks its schema is skipped, counted as failed, and listed as a `schema-violation` in the issues file. A schema that does not compile checks nothing, with a warning in the log. A schema itself is not checked against `meta_schema`.
+
 `--fast-parallelism` needs `--fast`. `--resume`, the work-lists, `--spaces`, `--space`/`--subpath` and `--drop-indexes` need a folder source.
 
 Entries of a space the instance does not have are refused, so create the space before loading one folder's archive. A record of a zip or folder whose `displayname` or `description` holds a key that is not a language code is imported as it is, and the command prints how many there were. When rows of a zip or folder fail, the command exits with status 2 and writes the first 1,000 of their details to a `<source>.import-failures-<time>.jsonl` file beside the source; a Parquet load that loses rows, or fails its check, exits with status 1.
@@ -96,6 +102,7 @@ Entries of a space the instance does not have are refused, so create the space b
 ```
 dmart import school.zip
 dmart import ./spaces --fast --replace
+dmart import ./spaces --spaces=management,school
 ```
 
 ### 5. export
@@ -368,7 +375,7 @@ Keys are matched whatever their case, and a line starting with `#` is a comment.
 | `request <json_file>` | send the file to `/managed/request` as it is |
 | `progress <subpath> <shortname> <action>` | apply a workflow action to a ticket |
 | `import <zip>` | load a zip through `/managed/import` |
-| `export [csv] <query.json>` | export what a saved query matches, to a zip or with `csv` to a CSV |
+| `export [csv] <query.json>` | export what the query in a JSON file matches, to a zip or with `csv` to a CSV |
 | `export [csv] --space S [--subpath P] [--type T] [--limit N] [--from D] [--to D] [--search Q] [--all] [--include-self] [--out P]` | the same, with the query built from flags |
 | `help [command]` | the command list, or one command's usage |
 

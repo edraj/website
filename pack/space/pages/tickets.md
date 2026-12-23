@@ -205,7 +205,8 @@ When all checks pass, the service builds a patch — `state` = the new state, `i
   "status": "success",
   "attributes": {
     "state": "rejected",
-    "is_open": true
+    "is_open": true,
+    "revision": 4
   }
 }
 ```

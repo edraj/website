@@ -62,7 +62,7 @@ sudo dmart passwd dmart            # once it has started: set the admin's passwo
 
 In that order, and as root: `/etc/dmart/config.env` is readable by root and the `dmart` group only. Run before the first start, `dmart passwd` finds no account, changes nothing and exits with status 1; see [passwd](/cli#8-passwd). The package's install message gives the same steps.
 
-Then open `http://localhost:8282/cxb/` on the host and sign in as `dmart`. The package listens on 127.0.0.1: to reach it from elsewhere, put a TLS reverse proxy in front, or set `LISTENING_HOST`. Set the password before the server is reachable from anywhere else.
+Then open `http://localhost:8282/cxb/` on the host and sign in as `dmart`. The package listens on 127.0.0.1: to reach it from elsewhere, put a TLS reverse proxy in front and set `APP_URL` to its `https://` address (see [HTTPS behind a proxy](/settings#https-behind-a-proxy)), or set `LISTENING_HOST`. Set the password before the server is reachable from anywhere else.
 
 ### The packaged service
 

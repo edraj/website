@@ -992,6 +992,131 @@ The filter above projects each record down to just its payload body, so `records
 
 A `jq_filter` may also be set on a join's nested `query`, where it reshapes that join's matched list (wrapped as `map([ <filter> ])` for per-base alignment) before attachment.
 
+## Saved queries
+
+A saved query is a `Query` body kept as an entry and run by its name. A page, a report or an agent then sends a name and a few values instead of the whole query, and changing the entry changes it for all of them. You save one like any other entry, and run it with `POST /managed/execute/query/{space}`, or with `/public/execute/query/{space}` where no one signs in.
+
+### Save one
+
+It is a `content` entry whose payload body is the query. Any folder will do; here it is `/queries`:
+
+```json
+POST /managed/request
+{
+  "space_name": "shop",
+  "request_type": "create",
+  "records": [
+    {
+      "resource_type": "content",
+      "subpath": "/queries",
+      "shortname": "orders_by_status",
+      "attributes": {
+        "is_active": true,
+        "displayname": { "en": "Orders by status" },
+        "payload": {
+          "content_type": "json",
+          "schema_shortname": "query",
+          "body": {
+            "type": "search",
+            "space_name": "shop",
+            "subpath": "/orders",
+            "search": "@payload.body.status:$status @payload.body.region:$region",
+            "sort_by": "payload.body.total",
+            "retrieve_json_payload": true,
+            "limit": 50
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+The body takes every field of a `Query`, `aggregation_data`, `join` and `jq_filter` included, and like any query it needs `type`, `space_name` and `subpath` (`query_subpath` works too). It may read another space than the one it is saved in. A mistake in it shows when it is run, as `INVALID_DATA`, not when it is saved.
+
+The payload's schema says what the body holds. None of these names needs a schema in the space; add one to `/schema` only to have the bodies checked as they are saved.
+
+| `schema_shortname` | The body |
+|---|---|
+| `query`, any other name, or none | The query itself. |
+| `report` | The query under `query`, beside whatever else the report keeps. |
+| `api` | The query under `request_body`. |
+| `metric` | A number and what it may be cut by: see [Metrics](/api-docs#metrics). |
+| `sql_query` | A `SELECT` over SQLite datasets and folders: see [SQL over SQLite datasets](/api-docs#sql-over-sqlite-datasets). |
+
+### Run it
+
+`{space}` is the space the saved query is in, and the body names the entry and gives the values:
+
+```json
+POST /managed/execute/query/shop
+{
+  "shortname": "orders_by_status",
+  "subpath": "/queries",
+  "query_overrides": { "status": "open", "limit": 1 }
+}
+```
+
+Always send `subpath`: without it, this form looks in `/tasks`. The same call can be written as a record, with the values in its `attributes`:
+
+```json
+POST /managed/execute/query/shop
+{
+  "resource_type": "content",
+  "subpath": "/queries",
+  "shortname": "orders_by_status",
+  "attributes": { "status": "open", "limit": 1 }
+}
+```
+
+The answer is the one `/managed/query` gives for that query, reshaped by its `jq_filter` if it has one. Shortened here to the fields that matter:
+
+```json
+{
+  "status": "success",
+  "records": [
+    { "resource_type": "content", "shortname": "order_3", "subpath": "orders",
+      "attributes": { "payload": { "content_type": "json",
+        "body": { "status": "open", "region": "north", "total": 90 } } } }
+  ],
+  "attributes": { "total": 3, "returned": 1 }
+}
+```
+
+### Parameters
+
+A `$name` in the saved `search` is a parameter: the value sent under that name takes its place. Only `search` has parameters.
+
+| The call sends | It runs |
+|---|---|
+| `"status": "open", "region": "north"` | `@payload.body.status:open @payload.body.region:north` |
+| `"status": "open"` | `@payload.body.status:open` |
+| `"status": "open\|paid"` | `@payload.body.status:open\|paid` |
+| nothing | no search: every order |
+
+- **A parameter left out, or sent empty, drops its filter**, so each is optional. That holds for a plain `@field:$name` only. A parameter inside a range (`[$from $to]`), a comparison (`>$min`), quotes or a negation stays in the search as text when it is not filled, and the query then finds nothing.
+- **A value with spaces needs quotes**, in the saved search (`@payload.body.status:"$status"`) or in the value itself (`"\"on hold\""`).
+- **`limit`, `offset`, `from_date` and `to_date`** replace the saved query's own, so they cannot be used as parameter names. Anything else sent is ignored: a caller cannot change the folder, the types or the sort.
+
+### Who may run one
+
+A saved query runs as whoever calls it, never as whoever saved it. The caller needs to be able to read the entry, and finds only what they could list themselves. One that is missing, or that they may not read, answers `SHORTNAME_DOES_NOT_EXIST` (404). `is_active: false` does not stop one: it hides the entry only from callers whose grant has the `is_active` condition.
+
+It is a convenience, not a fence. A signed-in caller's value goes into the search as written, so it can add terms of its own, and the same caller can always send a query of their own to `/managed/query`.
+
+### Publish one
+
+`POST /public/execute/query/{space}` takes the same bodies with no session, and runs as the anonymous user. That user needs `view` on the saved query's folder and `query` on the folder it reads, for the entries' types, usually from the [`world` permission](/access-control). With `view` alone on the data, the answer is empty.
+
+Here a caller only fills in values. A value is letters, digits, `_`, `-` and `.`, with `|` between several. When the saved search has parameters, at least one must be filled. `limit` can be lowered, not raised past the saved one. Whatever is refused answers 404 "task not found", as a missing query does; the [API reference](/api-docs#public-access-public) has every rule.
+
+Anonymous callers who hold `query` on a folder can also search it freely with `/public/query`, so publishing a saved query does not narrow what they can read there.
+
+### CSV and agents
+
+- **CSV:** `POST /managed/csv/{space}` with the record form above answers the rows as a file. It does not take the `query_overrides` form, and leaves the `jq_filter` out. See [CSV export](#csv-export).
+- **Agents:** over MCP, `dmart_execute` runs one, with the values in `params`, and `dmart_ontology` lists the saved queries of a space.
+
 ## `history` & `events` queries
 
 These two query types do not use the `search` DSL (see the table at the top) and instead read audit trails. Both show a change only where the caller could list the record it belongs to now, under its grants' conditions, row filters and ACL; the history of an attachment also needs a grant on the attachment's own type.
@@ -1081,4 +1206,4 @@ It also has hard bounds: a search of more than 65,536 characters, the caller's r
 
 For semantic / vector search, use the separate `POST /managed/semantic-search` endpoint — it is **not** part of the `search` string.
 
-For free-form SQL or stored queries, use saved-query / `aggregation` flows; raw SQL is never accepted in the `search` field.
+Raw SQL is never accepted in the `search` field. To count and sum, use an [aggregation](#aggregation-typeaggregation); to keep a query and run it by name, a [saved query](#saved-queries); for SQL, [SQL over SQLite datasets](/api-docs#sql-over-sqlite-datasets).
