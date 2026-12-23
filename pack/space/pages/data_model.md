@@ -147,8 +147,6 @@ The **Payload** is where an entry's real content lives. What `body` holds depend
 
 **`checksum` is set by dmart, never by the caller.** On an entry with a JSON body, `payload.checksum` is the SHA-256 (lowercase hex) of the body written as compact JSON. dmart sets it on a create that brings none and recomputes it whenever an update changes the body; an update that leaves the body as it is keeps the stored value. An uploaded file keeps its own SHA-256 until an update changes the body.
 
-**HTML and Markdown are stored as sent, and cleaned when shown.** The server keeps the text as it is. cxb and catalog clean it each time they draw it: scripts, forms and their controls, inline SVG and MathML, `<iframe>`, `<object>`, `<embed>` and `<style>` are removed, with every `name` and `id` but a heading's own anchor. Of an inline style, only `text-align` and an underline or strikethrough stay, so coloured text and images sized by a style show plain. A Markdown task list keeps its boxes, read-only. The apps' HTML editors load content through the same filter, so opening an entry there and saving it writes the cleaned HTML back. They take a link only as `http:`, `https:` or `mailto:`, and an image only from an http(s) URL, a payload path or an inline PNG, JPEG, GIF, WebP, AVIF or BMP. A front end of your own gets the text as stored and must clean it itself.
-
 **A payload sent as a string.** Through `/managed/request`, a create, update or patch may send `payload` as a JSON string holding the payload object. It is replaced by that object before any check, so it is validated, judged by field limits and stored as the object. A string that holds no object is refused with `INVALID_DATA`.
 
 ### Payload schemas
