@@ -6,7 +6,9 @@
 //     non-image data: targets;
 //   - ```mermaid fences become <pre class="mermaid"> (escaped), drawn in the
 //     browser by mermaid; every other fence is an ordinary code block;
-//   - tables are wrapped so they scroll sideways on a phone.
+//   - tables are wrapped so they scroll sideways when they do not fit, and each
+//     cell carries its column's name (`data-label`), which site.css shows when
+//     it stacks the rows on a phone.
 // Heading ids follow GitHub's scheme, so `#query-paths`-style links in the
 // content keep working.
 //
@@ -29,6 +31,17 @@ const md = new MarkdownIt({ html: false, linkify: true, typographer: false })
     .use(anchor, { slugify, tabIndex: false })
     .use(taskLists, { enabled: false });
 md.linkify.set({ fuzzyLink: false });
+
+md.core.ruler.push("table_labels", ({ tokens }) => {
+    let labels = [];
+    let column = 0;
+    tokens.forEach((token, i) => {
+        if (token.type === "table_open") labels = [];
+        else if (token.type === "th_open") labels.push(plainText(tokens[i + 1].content));
+        else if (token.type === "tr_open") column = 0;
+        else if (token.type === "td_open") token.attrSet("data-label", labels[column++] ?? "");
+    });
+});
 
 const fence = md.renderer.rules.fence;
 md.renderer.rules.fence = (tokens, idx, options, env, self) => {

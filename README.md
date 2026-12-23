@@ -31,7 +31,7 @@ app/    the site: Svelte 5 + Routify 3, prerendered at build time
    (`is_active: false`) included.
 3. **Every page is real HTML.** Routify prerenders each route through its own
    server renderer. Pages ship without an app bundle: the content is in the
-   markup, and the interactive parts (theme, docs drawer, copy buttons,
+   markup, and the interactive parts (theme, menu drawer, copy buttons,
    diagrams, the animated explainer, search) are one small script,
    `app/public/site.js`. Nothing needs `'unsafe-inline'`, so the site runs
    under a strict CSP.
