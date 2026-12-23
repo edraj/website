@@ -77,16 +77,6 @@ Any other host, an IP address or an explicit port, such as `http://dmart.example
 Over HTTP, DMART calls the SMS gateway, the embeddings endpoint, the OpenTelemetry collector, a replica's primary, and Google, Facebook and Apple. Each address is a setting or a constant: no API caller can name one, and a JSON Schema `$ref` is never fetched.
 
 - **Checked at start.** `EMBEDDING_API_URL`, `OTLP_ENDPOINT` and, with SMS on and not mocked, `SEND_SMS_OTP_API` and `SEND_SMS_API` must each be an absolute `http://` or `https://` URL without a fragment. Otherwise DMART refuses to start and names the setting. `EMBEDDING_API_URL` also takes `mock://`, for tests.
-- **No redirects.** An address that answers with a redirect is not followed there, so set each one to its final URL. An SMS gateway that moved from `http://` to `https://` stops delivering until its setting says `https://`.
-- **No link-local or cloud-metadata address:** `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `fd20:ce::254` and `100.100.100.200`. A setting that names one stops startup, `DIRECTORY_REPLICA_OF` included, and a host name that resolves only to such addresses fails when it is called. Loopback, `0.0.0.0` and private addresses are called as usual. Under rootless Podman 5.3 or later with pasta, `host.containers.internal` is `169.254.1.2`, so reach a service on the container's host by the host's own address.
-- **Through a proxy** (`HTTPS_PROXY` and the like), the proxy's address is the one checked.
-- **The collector** is called by OpenTelemetry's own client: its URL is checked at start, but the redirect rule and the check on what a name resolves to do not cover it.
-
-To check a gateway before relying on it (a 3xx prints the address to use instead):
-
-```bash
-curl -s -o /dev/null -X POST -w '%{http_code} %{redirect_url}\n' "$SEND_SMS_OTP_API"
-```
 
 When a gateway answers an error, DMART logs the first 1,000 characters of the answer with the message, and any one-time code in it, cut out, and names the gateway's address without its query string.
 
@@ -378,8 +368,8 @@ Email and SMS each have an on/off switch, `IS_SMTP_ENABLED` and `IS_SMPP_ENABLED
 | Setting | Description | Default |
 |---|---|---|
 | `IS_SMPP_ENABLED` | SMS on (`true`) or off (`false`). Unset, SMS is on exactly when `SEND_SMS_OTP_API` or `SEND_SMS_API` is set. | `""` (follows the endpoints) |
-| `SEND_SMS_OTP_API` | POST endpoint for OTP SMS delivery, the gateway's final address: a redirect is not followed, and the message is dropped with an error in the log (see [What DMART connects to](#what-dmart-connects-to)). With SMS switched on and no endpoint, nothing is sent and a code is logged only at `debug` level. | `""` |
-| `SEND_SMS_API` | POST endpoint for general SMS delivery, under the same rules | `""` |
+| `SEND_SMS_OTP_API` | POST endpoint for OTP SMS delivery. With SMS switched on and no endpoint, nothing is sent and a code is logged only at `debug` level. | `""` |
+| `SEND_SMS_API` | POST endpoint for general SMS delivery | `""` |
 | `SMS_SENDER` | Optional sender ID / from-name inlined into the SMS request body | `""` |
 | `SMPP_AUTH_KEY` | Value of the `auth-key` header sent to the SMS gateway. Blank, no SMS is sent. | `""` |
 | `SMS_TIMEOUT` | Seconds a call to either SMS endpoint may take before the send counts as failed | `15` |
@@ -451,7 +441,7 @@ DMART can serve its users as a read-only LDAP directory, keep a replica of anoth
 | `DIRECTORY_FEED_READERS` | On a primary: bot users that may read `/managed/directory-feed`. Empty turns the feed off. It carries password hashes, except those of admin accounts, accounts holding a global admin's grant, and bots that read the feed or hold roles without being an LDAP service account or SSH reader. | `""` |
 | `DIRECTORY_FEED_IP_ALLOWLIST` | On a primary: the addresses and CIDR ranges the feed answers, comma-separated. Empty: any address. An entry that does not parse stops startup. | `""` |
 | `DIRECTORY_FEED_ALLOW_HTTP` | On a primary: serve the feed over plain `http` to a peer that is not on loopback, only together with `DIRECTORY_FEED_IP_ALLOWLIST`; without both, such a peer is answered 403. Only over a private link such as WireGuard. | `false` |
-| `DIRECTORY_REPLICA_OF` | On a replica: the primary's base URL, `https` unless it is a loopback address. Redirects are not followed, and a link-local or cloud-metadata address stops startup. Empty = not a replica. | `""` |
+| `DIRECTORY_REPLICA_OF` | On a replica: the primary's base URL, `https` unless it is a loopback address. Redirects are not followed. Empty = not a replica. | `""` |
 | `DIRECTORY_REPLICA_ALLOW_PLAINTEXT_HTTP` | On a replica: accept an `http://` `DIRECTORY_REPLICA_OF` that is not loopback, which otherwise stops startup. Only over a private link such as WireGuard. | `false` |
 | `DIRECTORY_REPLICA_SHORTNAME` / `DIRECTORY_REPLICA_PASSWORD` | The bot account the replica signs in to the primary as | `""` |
 | `DIRECTORY_REPLICA_INTERVAL_SECONDS` | Seconds between polls of the primary | `30` |
