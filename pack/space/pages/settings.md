@@ -77,8 +77,18 @@ Any other host, an IP address or an explicit port, such as `http://dmart.example
 Over HTTP, DMART calls the SMS gateway, the embeddings endpoint, the OpenTelemetry collector, a replica's primary, and Google, Facebook and Apple. Each address is a setting or a constant: no API caller can name one, and a JSON Schema `$ref` is never fetched.
 
 - **Checked at start.** `EMBEDDING_API_URL`, `OTLP_ENDPOINT` and, with SMS on and not mocked, `SEND_SMS_OTP_API` and `SEND_SMS_API` must each be an absolute `http://` or `https://` URL without a fragment. Otherwise DMART refuses to start and names the setting. `EMBEDDING_API_URL` also takes `mock://`, for tests.
+- **No redirects.** A redirect is not followed, so set each address to its final URL. An SMS gateway at `http://` that redirects to `https://` delivers nothing, and each message is logged as an error naming where the gateway pointed, until the setting says `https://`.
+- **No link-local or cloud-metadata address:** `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `fd20:ce::254` and `100.100.100.200`, in IPv4-mapped form too. `EMBEDDING_API_URL`, `OTLP_ENDPOINT`, `DIRECTORY_REPLICA_OF`, or an SMS endpoint checked at start, that names one as its host stops startup. A host name is resolved once per connection, and its link-local and metadata addresses are left out: one that resolves only to such addresses fails when it is called, and one with another address beside them is called at that one. Loopback, `0.0.0.0` and private addresses are called as usual. Under rootless Podman 5.3 or later with pasta, `host.containers.internal` is `169.254.1.2`, so reach a service on the container's host by the host's own address.
+- **Through a proxy** (`HTTPS_PROXY` and the like), the proxy's address is the one checked; where the proxy connects is the proxy's to allow.
+- **The collector** is called by OpenTelemetry's own client: its URL is checked at start, but the redirect rule and the check on what a name resolves to do not cover it.
 
-When a gateway answers an error, DMART logs the first 1,000 characters of the answer with the message, and any one-time code in it, cut out, and names the gateway's address without its query string.
+Set each gateway's endpoint to its final address. To check one, this prints a 3xx, and the address it points to, when it redirects:
+
+```bash
+curl -s -o /dev/null -X POST -w '%{http_code} %{redirect_url}\n' "$SEND_SMS_OTP_API"
+```
+
+When an SMS gateway answers an error, DMART reads at most 16 KB of the answer, within `SMS_TIMEOUT`, and logs its first 1,000 characters, with the message, as sent or as JSON escapes it, and every run of four or more of its digits cut out, each shown as `[message]`. Its log lines name the gateway's address without its query string, where a key often rides.
 
 ## Database & Storage
 
@@ -118,6 +128,8 @@ On PostgreSQL, provide a full connection string with `POSTGRES_CONNECTION`, or l
 **Time zone.** DMART stores timestamps as the app host's local wall-clock time, with no time zone (see [Data Model](/data-model)). It pins each PostgreSQL session's time zone to the app host's, so the database's own clock agrees, unless the connection string sets `Timezone=` itself.
 
 **Session name.** DMART names its PostgreSQL sessions `dmart@<host>`, after the app host's name. It shows as `application_name` in `pg_stat_activity` and as `%a` in the database's log, so two DMART nodes, or DMART and another service signing in as the same role, can be told apart. A `POSTGRES_CONNECTION` that sets `Application Name` keeps its own.
+
+**Extensions.** At start DMART runs `CREATE EXTENSION IF NOT EXISTS` for `pgcrypto` and `pg_trgm`, so the PostgreSQL server must have them installed: on Fedora, RHEL and their kin they come with `postgresql-contrib`, on Debian and Ubuntu with the server itself. Both are trusted extensions, so a role that owns the database creates them; for any other role, a superuser runs the two statements on that database first.
 
 **No Kerberos.** DMART turns off the PostgreSQL client's GSS (Kerberos) encryption, so a connection loads no Kerberos library, which the Alpine package does not install. A `POSTGRES_CONNECTION` that sets `GSS Encryption Mode` keeps its own.
 
@@ -181,6 +193,7 @@ Keep `KEYS_DIR` with the backups: a node that loses its signing key makes a new 
 | `AUTH_RATE_LIMIT_PER_MINUTE` | Per-address cap per 60s (HTTP 429 beyond it) on every route that takes a credential or sends a code — sign-in, codes, password reset, registration, social sign-in, `/oauth/*`, the OIDC sign-in form and `/oidc/token` — plus `/public/submit`, anonymous uploads, the routes that change an account's keys, app or SSH keys, profile updates and self-deletion, WebSocket handshakes and `/ws/ticket`, and short links. The LDAP face allows as many failed binds per address. At least 1. | `10` |
 | `PUBLIC_RATE_LIMIT_PER_MINUTE` | Per-address cap on all `/public` calls per 60s. Behind a proxy it needs `TRUSTED_PROXIES`, or every visitor shares one bucket. 0 disables. | `600` |
 | `INTROSPECT_RATE_LIMIT_PER_MINUTE` | Per-address cap on `POST /oidc/introspect` and on the directory feed (`/managed/directory-feed`) per 60s, apart from the sign-in cap, since a service may introspect on every request it serves. Each call still authenticates its client. Behind a proxy it needs `TRUSTED_PROXIES`. 0 disables. | `600` |
+| `ACCESS_CHECK_RATE_LIMIT_PER_MINUTE` | Cap on `POST /oidc/access-check` per 60s for each calling client, on each node: a service asking whether the person using it may view entries (see [Asking whether a person may view entries](/api-docs#asking-whether-a-person-may-view-entries)). Counted by client, not address, so services behind one proxy keep their own. 0 disables; below 0 stops startup. | `600` |
 | `MCP_RATE_LIMIT_PER_MINUTE` | Cap on `/mcp` requests per 60s for each signed-in account (each address when none), apart from `PUBLIC_RATE_LIMIT_PER_MINUTE`. Past it, HTTP 429 with `Retry-After`. 0 disables; below 0 stops startup. | `120` |
 | `MAX_OTP_VERIFY_ATTEMPTS` | Guesses allowed against one OTP code, live or expired. Past them, every guess at it, the right code included, answers as a wrong code. 0 means 5: no code takes unlimited guesses. | `5` |
 | `LOCK_PERIOD` | Seconds a `PUT /managed/lock` stays held before another user can take it | `300` |
@@ -368,8 +381,8 @@ Email and SMS each have an on/off switch, `IS_SMTP_ENABLED` and `IS_SMPP_ENABLED
 | Setting | Description | Default |
 |---|---|---|
 | `IS_SMPP_ENABLED` | SMS on (`true`) or off (`false`). Unset, SMS is on exactly when `SEND_SMS_OTP_API` or `SEND_SMS_API` is set. | `""` (follows the endpoints) |
-| `SEND_SMS_OTP_API` | POST endpoint for OTP SMS delivery. With SMS switched on and no endpoint, nothing is sent and a code is logged only at `debug` level. | `""` |
-| `SEND_SMS_API` | POST endpoint for general SMS delivery | `""` |
+| `SEND_SMS_OTP_API` | POST endpoint for OTP SMS delivery, the gateway's final address: a redirect is not followed, and the message is dropped with an error in the log (see [What DMART connects to](#what-dmart-connects-to)). With SMS switched on and no endpoint, nothing is sent and a code is logged only at `debug` level. | `""` |
+| `SEND_SMS_API` | POST endpoint for general SMS delivery, under the same rules | `""` |
 | `SMS_SENDER` | Optional sender ID / from-name inlined into the SMS request body | `""` |
 | `SMPP_AUTH_KEY` | Value of the `auth-key` header sent to the SMS gateway. Blank, no SMS is sent. | `""` |
 | `SMS_TIMEOUT` | Seconds a call to either SMS endpoint may take before the send counts as failed | `15` |
@@ -441,7 +454,7 @@ DMART can serve its users as a read-only LDAP directory, keep a replica of anoth
 | `DIRECTORY_FEED_READERS` | On a primary: bot users that may read `/managed/directory-feed`. Empty turns the feed off. It carries password hashes, except those of admin accounts, accounts holding a global admin's grant, and bots that read the feed or hold roles without being an LDAP service account or SSH reader. | `""` |
 | `DIRECTORY_FEED_IP_ALLOWLIST` | On a primary: the addresses and CIDR ranges the feed answers, comma-separated. Empty: any address. An entry that does not parse stops startup. | `""` |
 | `DIRECTORY_FEED_ALLOW_HTTP` | On a primary: serve the feed over plain `http` to a peer that is not on loopback, only together with `DIRECTORY_FEED_IP_ALLOWLIST`; without both, such a peer is answered 403. Only over a private link such as WireGuard. | `false` |
-| `DIRECTORY_REPLICA_OF` | On a replica: the primary's base URL, `https` unless it is a loopback address. Redirects are not followed. Empty = not a replica. | `""` |
+| `DIRECTORY_REPLICA_OF` | On a replica: the primary's base URL, `https` unless it is a loopback address. Redirects are not followed, and a link-local or cloud-metadata address stops startup. Empty = not a replica. | `""` |
 | `DIRECTORY_REPLICA_ALLOW_PLAINTEXT_HTTP` | On a replica: accept an `http://` `DIRECTORY_REPLICA_OF` that is not loopback, which otherwise stops startup. Only over a private link such as WireGuard. | `false` |
 | `DIRECTORY_REPLICA_SHORTNAME` / `DIRECTORY_REPLICA_PASSWORD` | The bot account the replica signs in to the primary as | `""` |
 | `DIRECTORY_REPLICA_INTERVAL_SECONDS` | Seconds between polls of the primary | `30` |

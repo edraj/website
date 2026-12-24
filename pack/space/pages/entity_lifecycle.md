@@ -126,7 +126,7 @@ Every create or update of an entry passes the same gates, in this order; the fir
 
 4. **ACL** — a new or changed ACL may grant or deny only actions the writer itself holds through its roles.
 
-5. **Schema** — the body must validate against the schema `payload.schema_shortname` names (see [Data Model](/data-model)).
+5. **Schema** — the body must validate against the schema `payload.schema_shortname` names, and a create, or an update that changes the name, must name a schema that exists (`INVALID_DATA`; see [Payload schemas](/data-model#payload-schemas)).
 
 6. **Relationships** — each relationship the write adds must point at a record that exists and that the caller may read: an entry, or a user, role, group, permission or space, looked up by shortname in its own table. One the caller cannot read is refused as a missing one is: "relationship target not found" (`INVALID_DATA`).
 
@@ -208,7 +208,7 @@ Each deleted record comes back annotated with an `affected` total plus a per-cat
 }
 ```
 
-A single entry's delete takes with it, in one transaction, its attachments, the history rows of the entry and of those attachments, and a lock at its address; an attachment's delete takes its own history rows and a lock at its address. A record created later at the same address starts with no history and no lock. The entries, attachments and history rows removed are recorded as deletions for incremental exports (`--since`), and the report counts each kind, locks included, on a dry run too. A lock held by another user blocks a delete as it blocks an update. Deleting an entry that other entries still link to through `relationships` is refused (`CANNT_DELETE`), naming the first one to a caller that may read it; any other caller hears "entry has incoming relationships from another record". Deleting a space removes everything in it, `force` or not; the `management` space cannot be deleted. Before and after a real delete, the plugins' hooks run as for any write, and a before-hook may veto it. A folder path with no folder row of its own is not there to delete: deleting it removes nothing beneath it, `force` or not, so delete those records directly. A delete that removes nothing (the record is not there, or is hidden from the caller) fires no after-hook, so the audit log, the events feed and realtime listeners hear of no deletion.
+A single entry's delete takes with it, in one transaction, its attachments, the history rows of the entry and of those attachments, and a lock at its address; an attachment's delete takes its own history rows and a lock at its address. A record created later at the same address starts with no history and no lock. The entries, attachments and history rows removed are recorded as deletions for incremental exports (`--since`), and the report counts each kind, locks included, on a dry run too. A lock held by another user blocks a delete as it blocks an update. Deleting an entry that other entries still link to through `relationships` is refused (`CANNT_DELETE`), naming the first one to a caller that may read it; any other caller hears "entry has incoming relationships from another record". So is deleting a schema that records name, and a folder holding one that records outside the folder name. Deleting a space removes everything in it, `force` or not; the `management` space cannot be deleted. Before and after a real delete, the plugins' hooks run as for any write, and a before-hook may veto it. A folder path with no folder row of its own is not there to delete: deleting it removes nothing beneath it, `force` or not, so delete those records directly. A delete that removes nothing (the record is not there, or is hidden from the caller) fires no after-hook, so the audit log, the events feed and realtime listeners hear of no deletion.
 
 #### Deleting a user
 
@@ -230,6 +230,7 @@ In `hard` mode the user row is removed, with records the user owns, as below. A 
 It keeps:
 
 - **Others' folders:** a folder of the user's that holds an entry another account owns, anywhere beneath it, stays where it is and passes to `dmart`, as do the spaces, roles, groups, permissions and accounts the user owns.
+- **Its schemas:** every schema the user owns stays and passes to `dmart`, as records anywhere may be checked against it.
 - **The history the user wrote** on every record that stays: another user's entry it edited, a folder kept above, a role passed to `dmart`. History follows its record, not its author.
 
 The history it removes is recorded as deletions for incremental exports, as the entries and attachments are. `dry_run: true` counts every row the delete would remove, by kind, and removes none; drop `dry_run` (or set it to `false`) to commit the cascade.
@@ -240,7 +241,7 @@ The history it removes is recorded as deletions for incremental exports, as the 
 - **an entry that a record staying behind points at** through `relationships`;
 - **a folder with an entry in it that stays,** whoever owns that entry.
 
-Its own records that point at each other, and a folder of only its own entries, go together. Each entry taken goes with every attachment at or beneath it, whoever owns it, and each record taken goes with its whole history; the history the account wrote on records that stay is kept, and its locks are released. When nothing it owns is left, the account is removed as an admin's delete removes it. When records are left, they still name it as their owner, so the account is soft-deleted exactly as `soft` mode does it, and the answer says so:
+Its own records that point at each other, and a folder of only its own entries, go together. Its schemas always stay: they do not keep the account from being removed, and pass to `dmart` when it is. Each entry taken goes with every attachment at or beneath it, whoever owns it, and each record taken goes with its whole history; the history the account wrote on records that stay is kept, and its locks are released. When nothing it owns is left, the account is removed as an admin's delete removes it. When records are left, they still name it as their owner, so the account is soft-deleted exactly as `soft` mode does it, and the answer says so:
 
 ```json
 {
@@ -387,7 +388,7 @@ The full list of 30 is in the [Data Model](/data-model) catalog.
 
 ## Management Space
 
-The `management` space is reserved for system-critical entities. It is open only to accounts of type `admin`, the built-in `dmart` and the exemptions an instance names, and every other account reads only the core schemas there; see [The Management Space](/access-control#the-management-space). Security primitives are stored in specific subpaths; an export of the management space writes users, groups, roles and permissions at these paths:
+The `management` space is reserved for system-critical entities. It is open only to accounts of type `admin`, the built-in `dmart` and the exemptions an instance names, and every other account reads only `meta_schema` and the core schemas there; see [The Management Space](/access-control#the-management-space). Security primitives are stored in specific subpaths; an export of the management space writes users, groups, roles and permissions at these paths:
 
 | Entity | Path |
 |---|---|
