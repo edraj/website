@@ -26,11 +26,11 @@ dmart serve --cxb-config my_cxb_config.json
 dmart serve --cxb-config my_cxb_config.json --catalog-config my_catalog_config.json
 ```
 
-See [Loading Order](/settings#loading-order) for where each app looks when neither is given.
+Each option is taken at its first use, with the path after it, wherever it stands among the arguments. See [Loading Order](/settings#loading-order) for where each app looks when neither is given.
 
 ### 2. migrate
 
-Creates or updates the database schema, on PostgreSQL or SQLite, without starting the server. It creates what the server creates at every start, where missing: the `dmart` admin, the `management` space with its `users`, `roles`, `groups`, `permissions` and `schema` folders, and the built-in roles and permissions. It also moves every schema kept outside a space's `/schema` folder into it (one whose name `/schema` already holds is left in place and reported), and adds the `meta_schema`, `folder_rendering` and `workflow` schemas if they are missing. Idempotent — safe to run repeatedly. `-q` / `--quiet` prints only the summary.
+Creates or updates the database schema, on PostgreSQL or SQLite, without starting the server. It creates what the server creates at every start, where missing: the `dmart` admin, the `management` space with its `users`, `roles`, `groups`, `permissions` and `schema` folders, and the built-in roles and permissions. It also moves every schema kept outside a space's `/schema` folder into it (one whose name `/schema` already holds is left in place and reported), and adds the schemas management keeps (`meta_schema`, the core schemas `folder_rendering`, `workflow`, `query`, `report`, `api`, `sql_query` and `metric`, and `integration`) if they are missing. Idempotent — safe to run repeatedly. `-q` / `--quiet` prints only the summary.
 
 ```
 dmart migrate
@@ -71,7 +71,7 @@ Loads a zip or folder export into the database. By default, existing rows are sk
 
 - `-r` / `--replace`: overwrite existing rows.
 
-- `--fast`, `--fast-parallelism=N`, `--batch-size=N`: tune throughput. `--fast` and `--fast-parallelism` are PostgreSQL-only.
+- `--fast`, `--fast-parallelism=N`, `--batch-size=N`: tune throughput. `--fast` and `--fast-parallelism` are PostgreSQL-only. `--fast` skips the database's triggers and foreign keys, the link from each record to its schema among them; the server makes those links in the background (see [Payload schemas](/data-model#payload-schemas)).
 
 - `--resume`: resume a crashed filesystem import from a sidecar checkpoint (`<source>/.dmart-import-checkpoint.json`, or `--checkpoint-file=PATH`).
 
@@ -93,7 +93,7 @@ Loads a zip or folder export into the database. By default, existing rows are sk
 
 - `--parquet`: load a Parquet export. `-r` and `--drop-indexes` apply; afterwards the database is checked against the archive, which `--no-verify` skips.
 
-**Checks.** Unless `--no-validate` is given, each JSON body is checked against the schema it names, compiled as the server compiles it. A row that breaks its schema is skipped, counted as failed, and listed as a `schema-violation` in the issues file. A schema that does not compile checks nothing, with a warning in the log. A schema itself is not checked against `meta_schema`.
+**Checks.** Unless `--no-validate` is given, each JSON body is checked against the schema it names, compiled as the server compiles it. A row that breaks its schema is skipped, counted as failed, and listed as a `schema-violation` in the issues file. A schema that does not compile checks nothing, with a warning in the log. A schema itself is not checked against `meta_schema`. A row naming a schema that neither the folder nor the instance has is skipped the same way, as `unknown-schema`. These checks run on a folder; a zip is loaded without them. A schema whose body is not a JSON object is skipped from either, `--no-validate` or not, and counted as failed with the kind `schema-body-not-object`.
 
 `--fast-parallelism` needs `--fast`. `--resume`, the work-lists, `--spaces`, `--space`/`--subpath` and `--drop-indexes` need a folder source.
 
@@ -191,15 +191,16 @@ printf '%s\n' "$BOT_PASSWORD" | sudo dmart passwd sync_bot
 
 ### 9. check
 
-Runs the health checks on one space, or on every space when none is named (alias: `health-check`), and prints the number of findings of each check as JSON. They are the checks `GET /managed/health` runs: `orphan_attachments`, `dangling_owner`, `stale_locks`, `missing_payload_body`, `missing_schema_reference`, `misplaced_schema`, `unknown_resource_type`, `folder_content_violations`, `folder_body_schema_violations`, `payload_schema_violations`, `invalid_content_type`, `content_type_body_mismatch`, `media_bytes_mismatch`, `missing_folder` and `stale_query_policies`. `hard` and `all` add up to 10 sample paths for each finding. `stale_query_policies` counts the rows whose stored `query_policies` differ from what DMART writes for them, after a change made in SQL: the space's entries and its own row, and on `management` every user, role, permission and group. Listings still treat such a row as it was; [`update_query_policies --all-tables`](#12-update_query_policies) rewrites them.
+Runs the health checks on one space, or on every space when none is named (alias: `health-check`), and prints the number of findings of each check as JSON. They are the checks `GET /managed/health` runs: `orphan_attachments`, `dangling_owner`, `stale_locks`, `missing_payload_body`, `missing_schema_reference`, `misplaced_schema`, `unknown_resource_type`, `folder_content_violations`, `folder_body_schema_violations`, `payload_schema_violations`, `invalid_content_type`, `content_type_body_mismatch`, `media_bytes_mismatch`, `missing_folder`, `schema_body_not_object` and `stale_query_policies`. `hard` and `all` add up to 10 sample paths for each finding. `missing_schema_reference` counts the records that name a schema not where it is read from (management's `/schema` for a core schema, the space's own otherwise), and `schema_body_not_object` the schemas whose body is not a JSON object. `stale_query_policies` counts the rows whose stored `query_policies` differ from what DMART writes for them, after a change made in SQL: the space's entries and its own row, and on `management` every user, role, permission and group. Listings still treat such a row as it was; [`update_query_policies --all-tables`](#12-update_query_policies) rewrites them.
 
 On the `management` space it also checks the access rows, as `dmart access report` does: `public_broad_grant`, `role_missing_permission`, `permission_missing_space`, `grant_at_space_root`, `empty_subpaths_grant`, `everyone_grant_in_management`, `management_admin_only` and `broad_user_read` (see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)), and, with `ACCESS_TESTS` set, `access_test_failed` (see [Testing Access](/access-control#testing-access)). `management_admin_only` names a role only when an account it limits holds it: one not of type `admin`, not exempt and not the built-in `dmart`. With `hard`, it says how many hold each, by account type, deactivated accounts apart: counts, no names. The exemptions it leaves out are the ones `dmart` itself reads, from its environment and `config.env`, and it prints them on stderr before the JSON. Exemptions set only in the server's unit, such as an `Environment=` line in a systemd drop-in, are not among them, so run the check with the unit's environment there, or keep the exemptions in `config.env`. The `management` check also counts, once for the whole instance, records no space's own checks see: `records_in_missing_space` (entries, attachments, histories and locks of a space that no longer exists) and `access_records_outside_management` (users, roles, permissions and groups outside management), which [`prune-stray-records`](#27-prune-stray-records) removes. It reads only columns older releases have, so `dmart` can check an older release's database before the upgrade. On PostgreSQL that changes nothing; on SQLite, opening the file brings its tables up to date, so check a copy.
 
-A space's checks stop after five minutes, and a statement of the schema, content-type, media or folder checks after two; a space cut off prints an `error` in place of its counts. Rows are checked as they are read, so memory use follows the largest row rather than the size of the space. On a large space the check is still a long read, which on PostgreSQL holds back vacuum, so run it off-peak. `GET /managed/health` runs the same checks within `REQUEST_TIMEOUT`.
+A space's checks stop after five minutes, and a statement of the schema, content-type, media or folder checks after two. `--timeout <minutes>`, a whole number from 1 to 28800, sets that statement limit instead, and a space's whole run then stops after five minutes or after that many, whichever is longer: `--timeout 30` gives each statement 30 minutes and all of them 30 minutes together. A space cut off, or whose checks fail, prints an `error` in place of its counts; the other spaces are still checked, and the command then exits with status 1. Findings alone leave it at 0. Rows are checked as they are read, so memory use follows the largest row rather than the size of the space. On a large space the check is still a long read, which on PostgreSQL holds back vacuum, so run it off-peak. `GET /managed/health` runs the same checks within `REQUEST_TIMEOUT`, with the default limits.
 
 ```
 dmart check
 dmart check school hard
+dmart check school hard --timeout 30
 dmart check management hard
 ```
 

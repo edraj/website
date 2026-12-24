@@ -33,7 +33,7 @@ EOF
 sudo dnf install dmart
 ```
 
-On RHEL 9, Alma or Rocky, use `baseurl=https://packages.imx.sh/rpm/el9/x86_64`. The two builds are not interchangeable: they link against different glibc versions.
+On RHEL 9, Alma or Rocky, use `baseurl=https://packages.imx.sh/rpm/el9/x86_64`.
 
 **Debian and Ubuntu (apt):**
 
@@ -119,8 +119,9 @@ Each release also carries the files below, on the releases page of csdmart's Git
 | `cxb-<v>.tar.gz`, `catalog-<v>.tar.gz` | the two admin UIs as static files; the binary already serves them |
 | `Dmart.*.nupkg` | the .NET libraries; see [Drivers & SDKs](/drivers) |
 
-- **Argon2:** the Linux builds hash passwords with the Argon2 library, so a missing one is a server that starts and signs nobody in. The packages depend on the distro's Argon2 package; the RHEL 9 RPM bundles its own copy in `/usr/lib64/dmart/`, because RHEL carries Argon2 only in EPEL. The Windows and macOS builds use a managed Argon2 with the same output and need no library.
-- **The static musl build** links OpenSSL, SQLite and Argon2 into the binary, so distro security updates do not reach them: a fix in any of them needs a new dmart release. On the glibc builds, a distro OpenSSL update fixes the binary in place.
+- **The packages carry the static binary.** The RPMs (Fedora and RHEL 9), the deb, the Alpine apk and the container image all install the musl build, with OpenSSL, SQLite and Argon2 linked in, so they depend only on `jq`, `bubblewrap` where the distro has it, and the system's CA certificates, which TLS checks servers against. There is no source RPM.
+- **Updates to those libraries come as dmart releases.** Distro security updates do not reach what is linked into the static binary: a fix in OpenSSL, SQLite or Argon2 needs a new dmart release. On the glibc tarballs, a distro OpenSSL update fixes the binary in place.
+- **Argon2 on the glibc tarballs:** they hash passwords with the Argon2 library shipped beside the binary, so a missing one is a server that starts and signs nobody in. The Windows and macOS builds use a managed Argon2 with the same output and need no library.
 
 A package file installs as one from the repositories does (`sudo dnf install ./dmart-*.rpm`), then starts as in [First start](#first-start). A tarball holds the `dmart` binary with `config.env.sample` beside it. Unpack it and, from the directory that holds the binary:
 

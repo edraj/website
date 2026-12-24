@@ -208,14 +208,14 @@ Some codes look like HTTP statuses and are not: `400` is a name already taken (H
 
 | `code` | Name | HTTP | When |
 |---|---|---|---|
-| 402 | `INVALID_DATA` | 400 | A body, field, file or route value fails validation: a schema, a shortname or subpath pattern, a search the parser refuses. Also a relationship target that is missing or that the caller may not read ("relationship target not found"), and a user's mailbox or alias that another account holds, or email or phone that an account in another folder holds ("already in use"). |
+| 402 | `INVALID_DATA` | 400 | A body, field, file or route value fails validation: a schema, a shortname or subpath pattern, a search the parser refuses. Also a create, or an update that changes `schema_shortname`, naming a schema the space does not have (management's, for a core schema): "schema '<name>' does not exist in space '<space>'". Also a relationship target that is missing or that the caller may not read ("relationship target not found"), and a user's mailbox or alias that another account holds, or email or phone that an account in another folder holds ("already in use"). |
 | 202 | `MISSING_DATA` | 400 | A required field or file is missing. |
 | 220 | `OBJECT_NOT_FOUND` | 404 | The record, schema or folder named is not there, or is hidden from the caller (see above). |
 | 400 | `SHORTNAME_ALREADY_EXIST` | 409 | A record already holds the name, or another unique column (the message names the column). |
 | 404 | `SHORTNAME_DOES_NOT_EXIST` | 404 | The ticket, attachment, user, role, group, permission, space or saved query named is not there, or is hidden from the caller. |
 | 415 | `DATA_SHOULD_BE_UNIQUE` | 409 | A folder's `unique_fields` is taken, or a user's email (in any case) or phone is another account's in the same folder. The message names the field, as `@email:<value>`. |
 | 401 | `NOT_ALLOWED` | 401 | The caller's permissions refuse the action, whether or not the record exists. Also an admin signing in from outside `ADMIN_IP_ALLOWLIST`. |
-| 204 | `CANNT_DELETE` | 400 | A non-empty folder without `force`, a record other records relate to, the management space, or a user who owns it. |
+| 204 | `CANNT_DELETE` | 400 | A non-empty folder without `force`, a record other records relate to, the management space, or a user who owns it. Also the delete, rename or move to another space of a schema that records name (the message names one of them to a caller who may read it), and the delete of a folder holding a schema that records outside it name. |
 | 31 | `LOCKED_ENTRY` | 423 | Another user holds the entry's lock. |
 | 30 | `LOCK_UNAVAILABLE` | 423 | The embeddings re-index worker is busy. |
 | 217 | `NOT_SUPPORTED_TYPE` | 400 | A resource or query type the route does not take (a space, user, role, group or permission sent to a route that writes entries, say), or semantic search that is not configured. |
@@ -973,7 +973,7 @@ The two good rows are in, and the answer says what was wrong with the third (its
 
 GET `/managed/entry/{resource_type}/{space}/{subpath}/{shortname}`
 
-Gets the metadata of a resource: the record's own JSON, not wrapped in the envelope, an entry's with its `revision`. `?retrieve_json_payload=true` adds the payload body, `?retrieve_attachments=true` the attachments the caller may read (none when the record's ACL denies the caller `query`), and `?retrieve_lock_status=true` the lock holder. `resource_type` may also be `space`, `user`, `role` or `permission`. A record that is missing, or that the caller may not read, answers `404`. A user read this way leaves out `last_login`, `last_failed_login`, `is_deleted` and `deleted_at`, as a listing does, and a soft-deleted account answers `404`. This route, `byuuid` and `byslug` read entries, not attachments: read an attachment through its parent's `retrieve_attachments`, a query of `type` `attachments`, or the payload route.
+Gets the metadata of a resource: the record's own JSON, not wrapped in the envelope, an entry's with its `revision`, a schema's with its `version`, and a record naming a schema with `schema_version`, that schema's version when the record was last written. `?retrieve_json_payload=true` adds the payload body, `?retrieve_attachments=true` the attachments the caller may read (none when the record's ACL denies the caller `query`), and `?retrieve_lock_status=true` the lock holder. `resource_type` may also be `space`, `user`, `role` or `permission`. A record that is missing, or that the caller may not read, answers `404`. A user read this way answers `last_login` as `{"timestamp", "headers"}`: when the account last signed in, and the request headers that sign-in kept (an app's `x-appversion`, for one; see [An Account's History](/access-control#an-accounts-history)), never its method nor a header that carries a credential or a URL. It answers `last_failed_login` too, the time a sign-in last failed since the last success, which clears it (beside `attempt_count`, the failures since then). It leaves out `is_deleted` and `deleted_at`, as a listing does; listings, CSV export and search leave out `last_login` and `last_failed_login` as well. A soft-deleted account answers `404`. This route, `byuuid` and `byslug` read entries, not attachments: read an attachment through its parent's `retrieve_attachments`, a query of `type` `attachments`, or the payload route.
 
 ```
 GET /managed/entry/content/shop/orders/order_3?retrieve_json_payload=true
@@ -991,11 +991,12 @@ GET /managed/entry/content/shop/orders/order_3?retrieve_json_payload=true
   "payload": {
     "content_type": "json",
     "schema_shortname": "order",
-    "checksum": "9e7ccfbb330b84abfe7c715cae5deb068c2b8917242eb1ad986ebb5a4b218fd8",
+    "checksum": "<sha256>",
     "body": { "status": "open", "region": "north", "total": 90 }
   },
   "relationships": [],
-  "revision": 0
+  "revision": 0,
+  "schema_version": 1
 }
 ```
 
@@ -1165,7 +1166,7 @@ Describes one dataset, named and checked as in a query: `attributes.tables` list
 }
 ```
 
-It runs where saved queries run, `/managed/execute/query/{space}`, [`/public/execute/query/{space}`](#public-access-public) and `/managed/csv/{space}`, sent as `{"resource_type": "content", "subpath": "/queries", "shortname": "by_region", "attributes": {"region": "north"}}` or, except for the CSV, as `{"shortname", "subpath", "query_overrides"}`. The request's attributes fill the parameters over the body's `params`, and a numeric `limit` among them caps the rows. Every value is bound, so a caller, anonymous included, only fills in values: a value that reads like SQL is just text the query compares. It runs as its caller, who needs read access to the saved query and to every dataset it names, and answers as `/managed/data-asset/query` does. DMART needs no `sql_query` schema: a name with no schema in the space's `/schema` folder is saved unchecked, so a space adds one only to check its saved queries.
+It runs where saved queries run, `/managed/execute/query/{space}`, [`/public/execute/query/{space}`](#public-access-public) and `/managed/csv/{space}`, sent as `{"resource_type": "content", "subpath": "/queries", "shortname": "by_region", "attributes": {"region": "north"}}` or, except for the CSV, as `{"shortname", "subpath", "query_overrides"}`. The request's attributes fill the parameters over the body's `params`, and a numeric `limit` among them caps the rows. Every value is bound, so a caller, anonymous included, only fills in values: a value that reads like SQL is just text the query compares. It runs as its caller, who needs read access to the saved query and to every dataset it names, and answers as `/managed/data-asset/query` does. Its body is checked against the `sql_query` schema in `management`, whatever the saved query's space, as `query`, `report`, `api` and `metric` records are checked against management's schemas of those names: `sql` and `assets` are required, and any other key is kept.
 
 ### Metrics
 
@@ -1222,7 +1223,7 @@ The answer, each week named by its Monday:
 - `where`: a value per dimension, or several joined by `|`. A value must be plain (letters, digits, `_`, `-` and `.`), so it cannot add search terms. A date dimension is narrowed with `from_date` and `to_date` instead.
 - `limit`: the most groups. An anonymous caller can lower it, not raise it.
 
-It is one aggregation, run as the caller: every permission and row filter applies, and a caller who may read the metric but not its folder counts nothing. Each row's attributes hold the dimensions by name and `value`. Dates come oldest first; otherwise the largest value comes first. The answer's attributes name the `metric`, its `measure`, the `by` it was cut by, its `unit`, and `truncated` when the limit cut the groups. A dimension or `where` the metric does not define, a period on a dimension that is not a date, or a body that is not a metric answers `INVALID_DATA`, naming what is wrong. DMART needs no `metric` schema, as it needs no `sql_query` one. MCP's `dmart_ontology` lists a space's metrics, and the catalog draws one as a chart.
+It is one aggregation, run as the caller: every permission and row filter applies, and a caller who may read the metric but not its folder counts nothing. Each row's attributes hold the dimensions by name and `value`. Dates come oldest first; otherwise the largest value comes first. The answer's attributes name the `metric`, its `measure`, the `by` it was cut by, its `unit`, and `truncated` when the limit cut the groups. A dimension or `where` the metric does not define, a period on a dimension that is not a date, or a body that is not a metric answers `INVALID_DATA`, naming what is wrong. Its body is checked against the `metric` schema in `management`, whatever its space: `folder` and `measure.aggregate` are required, and any other key is kept. MCP's `dmart_ontology` lists a space's metrics, and the catalog draws one as a chart.
 
 ### Alterations
 
@@ -1477,7 +1478,7 @@ Liveness and readiness probes, open without authentication. `ready` checks the d
 
 ## OpenID Connect
 
-With `OIDC_ISSUER` set, DMART is an OpenID Connect provider, and the OAuth 2 server of the services that deal with it: discovery at `{issuer}/.well-known/openid-configuration`, and `/oidc/authorize`, `/oidc/token`, `/oidc/userinfo`, `/oidc/introspect` and `/oidc/jwks`, all under `OIDC_ISSUER`. Its relying parties are the clients listed in `OIDC_CLIENTS_FILE` (see [LDAP and OpenID Connect](/settings#directory-ldap-replicas-and-openid-connect)) and the [integration records](#integration-records) allowed `authorization_code`, and it issues them RS256 tokens of its own, never a DMART session token. It runs the authorization code flow, with PKCE for a client that has no secret. A service gets a token of its own with [`client_credentials`](#a-services-own-token-client_credentials), or one acting for a user with [token exchange](#acting-for-a-user-token-exchange).
+With `OIDC_ISSUER` set, DMART is an OpenID Connect provider, and the OAuth 2 server of the services that deal with it: discovery at `{issuer}/.well-known/openid-configuration`, and `/oidc/authorize`, `/oidc/token`, `/oidc/userinfo`, `/oidc/introspect`, `/oidc/access-check` and `/oidc/jwks`, all under `OIDC_ISSUER`. Its relying parties are the clients listed in `OIDC_CLIENTS_FILE` (see [LDAP and OpenID Connect](/settings#directory-ldap-replicas-and-openid-connect)) and the [integration records](#integration-records) allowed `authorization_code`, and it issues them RS256 tokens of its own, never a DMART session token. It runs the authorization code flow, with PKCE for a client that has no secret. A service gets a token of its own with [`client_credentials`](#a-services-own-token-client_credentials), or one acting for a user with [token exchange](#acting-for-a-user-token-exchange).
 
 | Scope | Claims |
 |---|---|
@@ -1487,7 +1488,7 @@ With `OIDC_ISSUER` set, DMART is an OpenID Connect provider, and the OAuth 2 ser
 | `phone` | `phone_number`, `phone_number_verified` |
 | `groups` | `groups`: the user's DMART groups |
 
-The claims are in the ID token as well as at `/oidc/userinfo`, which releases only those of the token's scopes. It answers only while the account is active, not deleted and not locked by failed sign-ins, still holds one of the client's `services`, and has no `force_password_change`, and never for a bot; otherwise it answers `invalid_token` (HTTP `401`). `/oidc/token` is rate-limited per client address, as the sign-in routes are (`AUTH_RATE_LIMIT_PER_MINUTE`, 10 a minute by default), and `/oidc/introspect` on its own (`INTROSPECT_RATE_LIMIT_PER_MINUTE`, 600 a minute).
+The claims are in the ID token as well as at `/oidc/userinfo`, which releases only those of the token's scopes. It answers only while the account is active, not deleted and not locked by failed sign-ins, still holds one of the client's `services`, and has no `force_password_change`, and never for a bot; otherwise it answers `invalid_token` (HTTP `401`). `/oidc/token` is rate-limited per client address, as the sign-in routes are (`AUTH_RATE_LIMIT_PER_MINUTE`, 10 a minute by default), `/oidc/introspect` on its own (`INTROSPECT_RATE_LIMIT_PER_MINUTE`, 600 a minute), and [`/oidc/access-check`](#asking-whether-a-person-may-view-entries) per calling client (`ACCESS_CHECK_RATE_LIMIT_PER_MINUTE`, 600 a minute).
 
 - **Single sign-on.** A browser with a live DMART session (the `auth_token` cookie) is not asked again, and a sign-in through the form opens that session. `prompt=login` and `max_age` force a fresh sign-in; `prompt=none` without a session answers `login_required`.
 - **The form** takes a shortname, contact email or hosted mailbox with the password. Under it, "Forgot password?" links to the catalog's reset page (`CAT_URL/reset-password`), and "Create account" to its sign-up page (`CAT_URL/register`), shown only while sign-up is open (`IS_REGISTRABLE` with a channel in `REGISTRATION_ENABLED_CHANNELS`). After either, the person goes back to the application and signs in.
@@ -1533,6 +1534,7 @@ What each one does:
 | **A service that calls DMART** | Is an [integration record](#integration-records), and gets its bot's token with [`client_credentials`](#a-services-own-token-client_credentials), from a client secret or a key pair |
 | **A service that calls DMART for a user** | Exchanges the user's token for a token naming the service ([token exchange](#acting-for-a-user-token-exchange)) |
 | **A service that calls another service** | Sends a [token for that service alone](#tokens-for-one-service) |
+| **A service that shows its user what DMART holds** | Asks whether that user may view each entry ([access check](#asking-whether-a-person-may-view-entries)) |
 
 ### Integration records
 
@@ -1548,6 +1550,7 @@ Each service that deals with DMART can be a record in `management/integrations`,
 | `audience` | A resource's URI, which a [token for it](#tokens-for-one-service) carries in `aud`. |
 | `audiences` | The resources the client may ask tokens for. |
 | `act_for_roles` | With `token_exchange`: the roles a web user holds for the client to [act for them by name](#acting-for-a-user-token-exchange). |
+| `access_check` | With `client_credentials`: `{"spaces": [...], "subject_clients": [...]}`, the spaces whose entries the client may [ask about](#asking-whether-a-person-may-view-entries), never `management`, and the relying parties whose access tokens stand for the person asked about. Both lists need at least one name. |
 | `credentials` | DMART's own: the client's secrets as SHA-256 hashes, written by the [secrets endpoint](#client-secrets) alone. An update keeps them as stored, and a create naming them is refused. |
 
 ```json
@@ -1568,7 +1571,7 @@ Each service that deals with DMART can be a record in `management/integrations`,
 }
 ```
 
-A record is refused when its `user` is not a bot or holds a global admin's grant, when a public client is allowed `client_credentials` or `token_exchange`, when `act_for_roles` comes without `token_exchange`, and when one allowed `authorization_code` has no `redirect_uris`, or a redirect URI or service name the clients file would refuse. An inactive record issues no token, signs nobody in and may not introspect. In cxb, the create dialog of `management/integrations` offers the `integration` type with its schema.
+A record is refused when its `user` is not a bot or holds a global admin's grant, when a public client is allowed `client_credentials` or `token_exchange`, when `act_for_roles` comes without `token_exchange`, when `access_check` comes without `client_credentials`, names no space, `management` or no subject client, and when one allowed `authorization_code` has no `redirect_uris`, or a redirect URI or service name the clients file would refuse. An inactive record issues no token, signs nobody in and may not introspect. In cxb, the create dialog of `management/integrations` offers the `integration` type with its schema.
 
 ### Client secrets
 
@@ -1638,6 +1641,32 @@ For a service that verifies DMART's tokens with the public key and must see a lo
 ```
 
 `sub` and `username` are the account's shortname, `client_id` is there for a token issued to a client or acting for a user, and `iss` is `JWT_ISSUER`. A token is active as it would be on a request to DMART: valid, of a usable account, and live, with its session row for a person's own token, or, for a bot's token or one acting for a user, the account's sessions not ended and its client active. A token for a resource is judged by that resource's audience while the record is active. A token of an admin, or of an account holding a global admin's grant, is `{"active": false}` to every client. A client sees the tokens issued to it or acting through it; beyond those, a resource sees only tokens for its own audience, and any other client only tokens for DMART. The address an admin account is held to (`ADMIN_IP_ALLOWLIST`) is not judged: the token's holder is not the service asking. The route has its own limit per client address, `INTROSPECT_RATE_LIMIT_PER_MINUTE` (600 a minute by default, `429` past it), apart from the sign-in limit `/oidc/token` keeps, so a service may introspect on every request it serves.
+
+### Asking whether a person may view entries
+
+POST `/oidc/access-check`
+
+For a service that shows the person using it what DMART holds, an assistant for example, and must leave out what that person may not see. It names entries and is told, for each, whether the person may view it; never its content. The caller is a service client's bot, with its own `client_credentials` token as the bearer, whose active integration record carries `access_check` (see [Integration records](#integration-records)); only an account of type `admin` that is also a global admin writes that, so no grant hands it out. The person is never named: the service passes on the access token the person's app got from `/oidc/token`, from a relying party the record lists in `subject_clients`.
+
+```
+POST /oidc/access-check
+Authorization: Bearer <the bot's token>
+Content-Type: application/json
+
+{"subject_token": "<the person's access token>",
+ "action": "view",
+ "entries": [{"space_name": "kb", "subpath": "restricted/billing", "shortname": "a1"}]}
+```
+
+```json
+{"sub": "<the person's uuid>",
+ "results": [{"space_name": "kb", "subpath": "restricted/billing", "shortname": "a1", "allowed": true}]}
+```
+
+- **The entries:** 1 to 50, each a `space_name`, `subpath` and `shortname`, answered in the order asked. `action` may be left out; when sent it is `view`. A space the record does not list, or `management`, refuses the whole call (`403`, `access_denied`), as does a caller that is not such a bot.
+- **Each answer** is judged as a read of the entry by name: the person's grants with their conditions and row filters, and the entry's ACL. An entry the bot cannot read itself is `false`, and so is one that is not there, so the answer tells the bot nothing it could not learn by reading. A folder, a space or an attachment is `false`.
+- **The person's token** is judged as `/oidc/userinfo` judges it. One that is not current (expired, from a client the record does not list, or ended by a logout everywhere or a password change) answers `401`, `invalid_subject_token`. A current one whose account cannot use that relying party (deactivated, locked, held to a password change, or without one of its `services`) is answered `false` for every entry.
+- **Limits and log.** `ACCESS_CHECK_RATE_LIMIT_PER_MINUTE` (600 a minute by default, `429` past it) counts each client apart, on each node. Each call writes one log line naming the client, the person's uuid, how many entries were asked about and how many allowed; never the entries.
 
 ### Verifying DMART's tokens in another service
 

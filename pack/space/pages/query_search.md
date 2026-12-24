@@ -117,7 +117,7 @@ web01 @payload.body.dc:us-east
 
 `field` is the column name (e.g. `shortname`, `is_active`) or a dotted jsonb path (e.g. `payload.body.email`). A field that is not a column — `@title:x`, `@BadName:x` — is a `400` (`INVALID_DATA`) naming the problem; it is never silently dropped. Custom data lives under `@payload.body.<field>`.
 
-Columns the API never returns cannot be searched, as a field or as the start of a path: a user's `password`, `last_login` and `last_failed_login`, a history row's `request_headers` and an attachment's `media`; nor can an entry's `revision`. Naming one is a `400`, and so is a table name or an SQL keyword such as `current_user`.
+Columns the API never returns, or returns only on a single read, cannot be searched, as a field or as the start of a path: a user's `password`, `last_login` and `last_failed_login`, a history row's `request_headers`, an attachment's `media` and an entry's `schema_uuid`; nor can an entry's `revision`. Naming one is a `400`, and so is a table name or an SQL keyword such as `current_user`.
 
 The behaviour depends on which **category** `field` falls into:
 
@@ -128,6 +128,7 @@ The behaviour depends on which **category** `field` falls into:
 | Owner contact | `email`, `msisdn` | On any table but users, matched through the owner's user record, and only for a caller who may list every user (a global admin, or a grant on `management/users` with no condition and no row filter); anyone else gets a `400`. Whole values only. On users they are the user's own columns. `@email` ignores case on both: see [`@email` and `@msisdn`](#email-and-msisdn). |
 | ACL | `acl_allows` | The rows whose ACL lets the named account `query` them: see [`@acl_allows`](#acl_allows). |
 | Boolean column | `is_active`, `is_open` | Cast to boolean before compare. |
+| Number column | `schema_version`, `version` (a schema's own) | A record's `schema_version` is the version of its schema it was last written against (see [Payload schemas](/data-model#payload-schemas)): `@schema_version:<3` finds those last written against an earlier version than 3. A record with none is not matched by a comparison. |
 | JSONB array column | `tags`; on users also `roles`, `groups`, `services`, `mail_aliases` | `@>` containment (does the array contain this value?). |
 | TEXT array column | `query_policies` | `unnest()`, with `ILIKE` when the value holds `*`. |
 | Timestamp column | `created_at`, `updated_at`, `timestamp` | Stored as the server's local wall-clock time, with no time zone. A number is Unix milliseconds, converted to the server's local time; an ISO date without an offset is read as the server's local time. |
