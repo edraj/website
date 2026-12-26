@@ -195,7 +195,7 @@ Runs the health checks on one space, or on every space when none is named (alias
 
 On the `management` space it also checks the access rows, as `dmart access report` does: `public_broad_grant`, `role_missing_permission`, `permission_missing_space`, `grant_at_space_root`, `empty_subpaths_grant`, `everyone_grant_in_management`, `management_admin_only` and `broad_user_read` (see [Checking What an Instance Grants](/access-control#checking-what-an-instance-grants)), and, with `ACCESS_TESTS` set, `access_test_failed` (see [Testing Access](/access-control#testing-access)). `management_admin_only` names a role only when an account it limits holds it: one not of type `admin`, not exempt and not the built-in `dmart`. With `hard`, it says how many hold each, by account type, deactivated accounts apart: counts, no names. The exemptions it leaves out are the ones `dmart` itself reads, from its environment and `config.env`, and it prints them on stderr before the JSON. Exemptions set only in the server's unit, such as an `Environment=` line in a systemd drop-in, are not among them, so run the check with the unit's environment there, or keep the exemptions in `config.env`. The `management` check also counts, once for the whole instance, records no space's own checks see: `records_in_missing_space` (entries, attachments, histories and locks of a space that no longer exists) and `access_records_outside_management` (users, roles, permissions and groups outside management), which [`prune-stray-records`](#27-prune-stray-records) removes. It reads only columns older releases have, so `dmart` can check an older release's database before the upgrade. On PostgreSQL that changes nothing; on SQLite, opening the file brings its tables up to date, so check a copy.
 
-A space's checks stop after five minutes, and a statement of the schema, content-type, media or folder checks after two. `--timeout <minutes>`, a whole number from 1 to 28800, sets that statement limit instead, and a space's whole run then stops after five minutes or after that many, whichever is longer: `--timeout 30` gives each statement 30 minutes and all of them 30 minutes together. A space cut off, or whose checks fail, prints an `error` in place of its counts; the other spaces are still checked, and the command then exits with status 1. Findings alone leave it at 0. Rows are checked as they are read, so memory use follows the largest row rather than the size of the space. On a large space the check is still a long read, which on PostgreSQL holds back vacuum, so run it off-peak. `GET /managed/health` runs the same checks within `REQUEST_TIMEOUT`, with the default limits.
+A space's checks stop after five minutes, and a statement of the schema, content-type, media or folder checks after two. `--timeout <minutes>`, a whole number from 1 to 28800, sets that statement limit instead, and a space's whole run then stops after five minutes or after that many, whichever is longer: `--timeout 30` gives each statement 30 minutes and all of them 30 minutes together. A space cut off, or whose checks fail, prints an `error` in place of its counts; the other spaces are still checked, and the command then exits with status 1. Findings alone leave it at 0. A check that meets a column the database does not have yet, on PostgreSQL after an upgrade and before the upgraded server's first start, stops there instead: it prints, as that space's `error` and on stderr, to start the upgraded server once or run `dmart migrate`, checks no further space, and exits with status 1. Rows are checked as they are read, so memory use follows the largest row rather than the size of the space. On a large space the check is still a long read, which on PostgreSQL holds back vacuum, so run it off-peak. `GET /managed/health` runs the same checks within `REQUEST_TIMEOUT`, with the default limits.
 
 ```
 dmart check
@@ -475,11 +475,22 @@ dmart prune-stray-records --space old_space
 
 ### 28. prune-mcp-calls
 
-Deletes the history rows that record only an MCP tool call (see [The call log](/api-docs#available-tools-21)), on the management space's `/users`, older than `--older-than <days>`. Every other history row is kept. Each deleted row gets a tombstone in the same transaction, so incremental Parquet exports learn of the deletion. The window has no default; `--dry-run` counts what would go.
+Deletes the history rows that record only an MCP tool call (see [The call log](/api-docs#available-tools-24)), on the management space's `/users`, older than `--older-than <days>`. Every other history row is kept. Each deleted row gets a tombstone in the same transaction, so incremental Parquet exports learn of the deletion. The window has no default; `--dry-run` counts what would go.
 
 Nothing runs it for you. Archive the history first if it must stay available.
 
 ```
 dmart prune-mcp-calls --older-than 90 --dry-run
 dmart prune-mcp-calls --older-than 90
+```
+
+### 29. reindex-search
+
+Queues entries for new plain-word search text (see [Plain-text search](/query-search#plain-text-search)), in every space, or in one with `--space <name>`. An entry keeps the search text it was saved with, so after an upgrade that changes what the text holds, entries saved before it are found the old way until they are saved again; this command rebuilds them all at once. It clears their stored text in batches and prints how many entries it queued. It touches no revision and writes no history.
+
+The server's background job then builds the text again, a pass a minute, and logs each pass (`search text: indexed <n> entries`). Until an entry is rebuilt, plain words match it as plain substrings of its values. The server need not be running: its next start fills the rows. With `ENABLE_SMART_SEARCH=false` the job does not run, and the rows wait until it is turned on. Every row is written twice, once cleared and once filled, so on a large database run it at a quiet time.
+
+```
+dmart reindex-search --space catalog
+dmart reindex-search
 ```

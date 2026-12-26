@@ -214,7 +214,7 @@ DMART stores data files, and moves its own data in and out in tabular formats. I
 
 - **Single Binary:** Native-AOT publish produces one self-contained `dmart` executable (about 90 MB). On Linux it is a static musl build, compiled once per architecture and carried by every package, with no runtime dependency at all — copy and run. The embedded admin UIs and sample seed data ship inside it, and the same binary doubles as the [CLI](/cli) (`seed`, `import`, `export`, `migrate`, `check`, `selfcheck`, and an interactive client).
 
-- **Packages:** RPM (Fedora and RHEL 9), DEB and APK (Alpine) packages from signed package repositories, all with the fully static musl binary, plus tarballs of that binary for Linux on x86-64 and arm64. Zips for Windows x64 and macOS arm64 are built only while the csdmart repository is public. The tarballs and zips are on the repository's releases page, which is not public for now; see [Installation](/installation). Every release file is checksummed, signed and carries build provenance; see [Verifying a release](/installation#verifying-a-release).
+- **Packages:** RPM (Fedora and RHEL 9), DEB and APK (Alpine) packages from signed package repositories, all with the fully static musl binary, plus tarballs of that binary for Linux on x86-64 and arm64. The tarballs are on the repository's releases page, which is not public for now; see [Installation](/installation). Every release file is checksummed, signed and carries build provenance; see [Verifying a release](/installation#verifying-a-release).
 
 - **Containerized:** a single-process Alpine image (`ghcr.io/edraj/csdmart`) that listens on port 8000, on SQLite by default; point it at an external PostgreSQL for the full tier. See [The container](/installation#the-container).
 
