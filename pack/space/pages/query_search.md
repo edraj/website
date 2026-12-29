@@ -74,6 +74,8 @@ Whitespace means AND; `or` means OR, and AND binds tighter than OR. The literal 
 
 A plain word searches an entry's **values**: its shortname, display names and descriptions in every language, tags, and every string and number in `payload.body` at any depth. JSON key names are not searched.
 
+HTML is searched as the text a person reads. A display name, a description or a body string that holds a tag (a rich-text field in a JSON body, say), and every string of an `html` body, is read without its tags and without the text of its scripts and styles. Entities are decoded in all of them, so `&nbsp;` is no word and `&#1587;` is found as "س". A `<` that opens no tag, as in "a < b", is kept as text.
+
 Each word is matched:
 
 - **as a word**, in any of its forms: `fryers` finds "fryer", `library` finds "libraries". Case, accents and Arabic diacritics are ignored;
@@ -88,9 +90,9 @@ Each word is matched:
 
 Every typed word must match. Results come back best match first — an entry whose display name is the typed words, then one whose name starts with them, then whole words, then parts of words, then corrections, most recently updated first within each — unless the query sets `sort_by`. Names are compared the way words are: case, accents and Arabic letter variants do not count.
 
-A word with a digit (`x200`), a single letter, or a fragment of more than 200 of the space's words is matched as a plain substring of the entry's values, without corrections. An entry's indexed text stops at 100,000 characters, so a word past that point in a very large body is not found.
+A word with a digit (`x200`), a single letter, or a fragment of more than 200 of the space's words is matched as a plain substring of the entry's values, without corrections. An entry's indexed text stops at `SEARCH_TEXT_MAX_LENGTH` characters (100,000 by default; see [Settings](/settings#general-configuration)), so a word past that point in a very large body is not found.
 
-**Rows written outside DMART's saves.** Words are matched against each entry's stored search text, which DMART's own saves write. A row inserted or changed another way (a bulk import, a move that renames, `Dmart.SqlAdapter`, a service writing the database directly) is left without one, and a background job fills it; until then, plain words match that row as plain substrings of its values. The job runs once a minute, and keeps out of the way of the writers that changed those rows:
+**Rows written outside DMART's saves.** Words are matched against each entry's stored search text, which DMART's own saves write. An entry keeps the text it was saved with: after an upgrade that changes what the text holds, older entries keep theirs until they are saved again or [`dmart reindex-search`](/cli#29-reindex-search) rebuilds them in place. A row inserted or changed another way (a bulk import, a move that renames, `Dmart.SqlAdapter`, a service writing the database directly) is left without one, and a background job fills it; until then, plain words match that row as plain substrings of its values. The job runs once a minute, and keeps out of the way of the writers that changed those rows:
 
 - **Locked rows are skipped.** On PostgreSQL it skips a row another transaction holds, and fills it on a later pass.
 - **Busy rows wait.** Outside a large backlog (more than 100,000 rows waiting) it fills a row only once the row has gone a minute unwritten, so a record a writer keeps rewriting waits until it is quiet. The first pass after a start fills every waiting row.

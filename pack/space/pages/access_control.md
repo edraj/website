@@ -63,7 +63,7 @@ Before evaluating roles, the system checks if the specific resource instance has
 
 - **Listings:** A deny of `query` or `view` also keeps the record out of listings: query pages and totals, counters, tags, aggregations, joins, CSV and ZIP / Parquet exports, live notifications, and the attachments and history that hang off it. An allow of `query` lists the record past the grants' types, conditions and row filters, in a folder where one of the caller's grants lets it list at all. In a folder where none does, a record shared by ACL opens by name only.
 
-- **Writing an ACL:** An entry's ACL is set when it is created, or later with an `update_acl` request, which needs `update` on the entry. It may hand out only what its writer holds: granting a user an action, or placing or lifting a deny, needs the writer to hold that action on the record through its roles, on a grant with no field limits or row filter. A writer the ACL itself denies an action can neither grant that action nor lift the deny. A global admin may write any ACL.
+- **Writing an ACL:** An entry's ACL is set when it is created, or later with an `update_acl` request (MCP's `dmart_share` makes one), which needs `update` on the entry. It may hand out only what its writer holds: granting a user an action, or placing or lifting a deny, needs the writer to hold that action on the record through its roles, on a grant with no field limits or row filter. A writer the ACL itself denies an action can neither grant that action nor lift the deny. A global admin may write any ACL.
 
 ### 2. Permission Aggregation
 
@@ -119,7 +119,7 @@ For a folder record, the folder's own name joins the walk: the `subfolder` recor
 
 - `__current_user__owner__` — Inside a subpath, stands for the shortname of the account that created the caller, its user record's `owner_shortname`. It is one word, never `__current_user__` followed by `owner__`.
 
-The two words are resolved the same way in a subpath and in a [row filter](#naming-the-caller-in-a-filter), for listings, reads and writes by name, and the permissions `/user/profile` reports. A word that stands for no one is not resolved, and a subpath holding one reaches nothing: either word for the anonymous caller or for a name of the form `__name__`, and `__current_user__owner__` for an account no one owns or one whose record names itself as its owner.
+The two words are resolved the same way in a subpath and in a [row filter](#naming-the-caller-in-a-filter), for listings, reads and writes by name, and the permissions `/user/profile` reports. A word that stands for no one is not resolved, and a subpath holding one reaches nothing: either word for the anonymous caller or for a name of the form `__name__`, and `__current_user__owner__` for an account no one owns or one whose record names itself as its owner. `__current_user_groups__` belongs in a row filter only; a subpath that names it reaches nothing.
 
 A permission's subpaths are compared without their leading and trailing slashes, and with `//` read as `/`, so `/orders/` and `orders` name the same folder. An empty list (`{"sales": []}`) names no subpath and reaches nothing, for listings as for reads; write `"/"` for the space's root.
 
@@ -249,10 +249,13 @@ A permission's `filter_fields_values` is a search, written in the [query syntax]
 
 A filter may say `__current_user__`, the caller's shortname, and `__current_user__owner__`, the account that created the caller, as a subpath may. Both are resolved per caller wherever the filter applies: listings, reads and writes by name, and the permissions `/user/profile` reports. `@payload.body.parent_shortname:__current_user__` covers the accounts whose parent is whoever asks, and follows a change of parent at once.
 
+A filter may also say `__current_user_groups__`: every group the caller is in, as alternatives. It is resolved in the same places, so one grant with `@payload.body.audience:__current_user_groups__` serves every group. A member of `sales` and `support` gets it as `@payload.body.audience:sales|support`, and reaches the records whose `audience` names either group, as a value or in a list.
+
 A filter with a word that cannot be resolved takes the grant away whole: it lists nothing, a read through it is refused, a write of a stored record through it alone answers as for a record that is not there (or is refused `NOT_ALLOWED`, when another grant lets the caller read the record), a create through it alone is refused, and it is left out of the profile's permissions. A word is not resolved:
 
-- for the anonymous caller, either word;
+- for the anonymous caller, any of the words;
 - for an account no one owns, or one whose record names itself as its owner, `__current_user__owner__`;
+- for an account in no group, `__current_user_groups__`, which also stands for no one when any one of the caller's groups is a name the points below rule out;
 - when the name has the form `__name__`, which every magic word and wildcard has;
 - when the name would read as more than one value in the search grammar: one holding a space, `|`, `:`, `*`, `@`, `!`, `<`, `>`, `=`, a bracket, a brace, a quote or a backslash;
 - when the name is one of the grammar's words, in any case: `null`, `true`, `false`, `or`, `and`. A user named `Null` would otherwise match every row without the field.
@@ -634,7 +637,7 @@ An account's history (a [`history`](/query-search#history) query under `manageme
 - **A reset of an account's keys:** `passkeys`, from the number of keys it removed to `0`. By the global admin who made it with `POST /user/passkeys/reset`, which also writes `totp` and `recovery_codes`, or by `dmart` for `dmart second-factor reset`.
 - **A change to its second factors**, by the account: `second_factor.passkey_enrolled` (the key's name), `second_factor.passkey_removed` (its id), `second_factor.totp` (`enrolled` or `removed`), `second_factor.recovery_codes` (`regenerated`) and `second_factor.key_only` (`enabled` or `disabled`), each with a `new` value only.
 - **A change to its [SSH keys](/api-docs#ssh-keys)** through `/user/ssh-keys`, by the account: `ssh_public_keys`, each key named by its fingerprint, name and uses (`SHA256:… "laptop" (git)`), so a rename shows too, as in a manager's edit that removes some.
-- **Each MCP tool call it makes,** with `MCP_CALL_LOG` on: `mcp_call`, holding the tool, its arguments, the outcome and how long it took (see [The call log](/api-docs#available-tools-21)).
+- **Each MCP tool call it makes,** with `MCP_CALL_LOG` on: `mcp_call`, holding the tool, its arguments, the outcome and how long it took (see [The call log](/api-docs#available-tools-24)).
 - **An import that overwrites the account** (`dmart import`, `/managed/import`, a pack install), by the account that ran it, `dmart` for the commands run on the host: what it changed. Roles, groups and permissions get the same row (see [History & alterations](/data-model#8-history--alterations)).
 
 No row holds a code or a password. [`prune-login-histories`](/cli#23-prune-login-histories) removes old rows that record only a sign-in, and keeps one that trusted a device or verified an address; [`prune-mcp-calls`](/cli#28-prune-mcp-calls) removes old MCP call rows.

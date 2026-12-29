@@ -348,7 +348,7 @@ A `search`-type `query` with an empty search, so cxb adds nothing to the listing
 
 ## 13. Validation, strictness & the auto-fixer
 
-Because the schema is exact, a folder body that names it is rejected when it is saved if it contains an unknown field or misses `index_attributes`. `dmart check [space]` counts the folders whose bodies break the schema, whatever schema they name (`folder_body_schema_violations`; `hard` adds sample paths). To repair legacy folders that predate the tightened schema, DMART ships a CLI:
+Because the schema is exact, a folder body that names it is rejected when it is saved if it contains an unknown field or misses `index_attributes`. `dmart check [space]` counts the folders whose bodies break the schema they name, or this one when they name none (`folder_body_schema_violations`; `hard` adds sample paths). To repair legacy folders that predate the tightened schema, DMART ships a CLI:
 
 ```
 dmart fix-folder-rendering [space] [--apply]
@@ -361,5 +361,7 @@ dmart fix-folder-rendering [space] [--apply]
 - **Widens** non-empty content-policy arrays so they still cover the folder's existing direct children (won't retroactively orphan data).
 
 - **Reports** invalid `content_resource_types` enum values without silently deleting them.
+
+A folder whose payload names a schema of its own is held to that schema, not this one, so the fixer neither strips nor fills its fields; it still widens and reports.
 
 Run it without `--apply` for a dry-run report; add `--apply` to write the fixes. Without a space it goes through every space. It never touches the folders' content. See the [CLI reference](/cli).
