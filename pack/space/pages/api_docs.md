@@ -1279,7 +1279,7 @@ Run it with POST `/managed/apply-alteration/shop/close_paid`:
 }
 ```
 
-It runs as whoever calls it: they must be able to read the alteration, it changes only the records they could list and update themselves, and each change is in that record's history under their name. A record that could not be updated is listed in `failed` with its `shortname`, `subpath`, `error` and `code`, and the others still go through. An alteration with `is_active: false` is refused (`NOT_ALLOWED`). One the caller cannot read answers as if it were not there (`SHORTNAME_DOES_NOT_EXIST`).
+It runs as whoever calls it: they must be able to read the alteration, it changes only the records they could list and update themselves, and each change is in that record's history under their name. Each record is written over the revision the alteration's query read, so one changed since then is listed as failed (`CONFLICT`). A record that could not be updated is listed in `failed` with its `shortname`, `subpath`, `error` and `code`, and the others still go through. An alteration with `is_active: false` is refused (`NOT_ALLOWED`). One the caller cannot read answers as if it were not there (`SHORTNAME_DOES_NOT_EXIST`).
 
 ## Public Access `/public`
 
