@@ -283,7 +283,7 @@ With `"require_revision": true` in its body, a folder takes an update of an entr
 
 - **A client's update of an entry** is held to it: `update` and `patch`, `assign`, `update_acl`, a workflow step through progress-ticket or MCP's `dmart_progress` (the body's `revision`), and MCP's `dmart_update`. Moves and deletes are not.
 
-- **Writes the server makes over what it has just read** carry that revision themselves, so they need none from the caller: the `collaborators.processed_by` a ticket's lock sets, and each row of a saved [alteration](/api-docs#alterations). A client in such a folder reads the entry, then sends its `revision` with its own write.
+- **Writes the server makes over what it has just read** carry that revision themselves, so they need none from the caller: the `collaborators.processed_by` a ticket's lock sets, each row of a saved [alteration](/api-docs#alterations), and an integration record's secrets as [`/oidc/clients/{client_id}/secrets`](/api-docs#integration-records) adds or removes them. A client in such a folder reads the entry, then sends its `revision` with its own write.
 
 - **Not held to it:** a CSV import's updates, a plugin's `save_entry`, and `Dmart.SqlAdapter`, which skip the folder's rules.
 
