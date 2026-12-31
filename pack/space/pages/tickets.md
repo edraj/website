@@ -174,7 +174,7 @@ PUT /managed/progress-ticket/applications/api/v1/tickets/TCK_1042/reject
 }
 ```
 
-The body accepts `resolution` _or_ `resolution_reason` (both map to the ticket's `resolution_reason` column, and `resolution_reason` wins when both are sent), plus an optional `comment`. A missing/empty body is allowed for transitions that do not require a resolution.
+The body accepts `resolution` _or_ `resolution_reason` (both map to the ticket's `resolution_reason` column, and `resolution_reason` wins when both are sent), plus an optional `comment` and an optional `revision`, the ticket's as read, which takes the step only while the ticket is still at it. A missing/empty body is allowed for transitions that do not require a resolution, except in a folder with `require_revision`, where a step without `revision` is refused with `MISSING_DATA` (see [Requiring the revision](/folders#requiring-the-revision)).
 
 The [CLI](/cli)'s `progress <subpath> <shortname> <action>` progresses a ticket in its current space, but sends no body, so it cannot take a transition with `resolution_required`; use the endpoint for those.
 
@@ -198,7 +198,7 @@ The workflow is the only way to move a ticket. On a ticket whose workflow exists
 
 **6 · Resolution when required** If the transition sets `resolution_required: true`, the body must carry a `resolution_reason` (or `resolution`) that is not empty or blank, else the request fails with `MISSING_DATA`. `null`, `""` and whitespace count as none. The reason is stored trimmed.
 
-When all checks pass, the service builds a patch — `state` = the new state, `is_open` = whether that state is open, and `resolution_reason` if supplied and not blank (otherwise the ticket keeps the one it has) — and applies it through `EntryService.UpdateAsync` with the action override `progress_ticket` (so the permission walk gates on the `progress_ticket` action, not `update`). The patch is written only if the ticket is still at the revision the transition was evaluated on: of two transitions racing on one ticket, one wins and the other answers `CONFLICT`, and the caller reloads the ticket before trying again. A non-empty `comment` is then stored as a `comment` attachment under the ticket, carrying the new state. The comment is written best effort, after the transition: if it fails, the transition stands and the request still succeeds, and it fires no plugin event of its own. [Plugins](/plugins) hear of the transition as an `update` event whose `attributes` carry the new `state` and a `history_diff` of what changed, delivered at least once (see [After-Hook Delivery](/plugins#after-hook-delivery)). The success envelope echoes the outcome:
+When all checks pass, the service builds a patch — `state` = the new state, `is_open` = whether that state is open, and `resolution_reason` if supplied and not blank (otherwise the ticket keeps the one it has) — and applies it through `EntryService.UpdateAsync` with the action override `progress_ticket` (so the permission walk gates on the `progress_ticket` action, not `update`). The patch is written only if the ticket is still at the revision the transition was evaluated on: of two transitions racing on one ticket, one wins and the other answers `CONFLICT`, and the caller reloads the ticket before trying again. A non-empty `comment` is then stored as a `comment` attachment under the ticket, carrying the new state. The comment is written best effort, after the transition: if it fails, the transition stands and the request still succeeds, and it fires no plugin event of its own. [Plugins](/plugins) hear of the transition as an `update` event whose `attributes` carry the new `state`, the step's `workflow_action` (such as `approve`) and the `previous_state` it left (such as `submitted`), and on the after event a `history_diff` of what changed, delivered at least once (see [After-Hook Delivery](/plugins#after-hook-delivery)). The success envelope echoes the outcome:
 
 ```json
 {
@@ -223,6 +223,7 @@ The rejections are explicit. A few representative errors (all returned as `statu
 | Action isn't a valid transition from the current state | `INVALID_TICKET_STATUS` — "You can't progress from {state} using {action}" |
 | Actor lacks a required role | `INVALID_TICKET_STATUS` — "You don't have the permission to progress this ticket with action {action}" |
 | Resolution required but omitted | `MISSING_DATA` — "this transition requires a resolution_reason" |
+| The ticket's folder has `require_revision` and the body names no `revision` | `MISSING_DATA` — "this folder requires the revision you read: …" |
 | Caller lacks the `progress_ticket` action on the ticket | `NOT_ALLOWED` — "no progress_ticket access" |
 | The ticket changed after the transition was evaluated, such as by a competing transition | `CONFLICT` (HTTP 409) — "entry changed; …" |
 
@@ -302,7 +303,7 @@ PUT    /managed/lock/ticket/applications/api/v1/tickets/TCK_1042
 DELETE /managed/lock/applications/api/v1/tickets/TCK_1042
 ```
 
-A lock lasts `LOCK_PERIOD` seconds (300 by default); the holder locking again extends it, and anyone else gets `LOCKED_ENTRY`, naming the holder. Locking a ticket also sets `collaborators.processed_by` to the agent, keeping the ticket's other collaborators. When that changes the map (the first lock by a new agent), it is an update of the ticket, gated on `lock`, or on `update` for a caller who locks through `update`: the history records `collaborators.processed_by`, and hooks hear an `update`. Every lock also writes a history row of its own (`lock_type`: `lock` or `extend`).
+A lock lasts `LOCK_PERIOD` seconds (300 by default); the holder locking again extends it, and anyone else gets `LOCKED_ENTRY`, naming the holder. Locking a ticket also sets `collaborators.processed_by` to the agent, keeping the ticket's other collaborators. When that changes the map (the first lock by a new agent), it is an update of the ticket, gated on `lock`, or on `update` for a caller who locks through `update`: the history records `collaborators.processed_by`, and hooks hear an `update`. That update is written over the revision the lock read, so it works in a folder with [`require_revision`](/folders#requiring-the-revision), and a ticket changed in between answers `CONFLICT`, with no lock taken. Every lock also writes a history row of its own (`lock_type`: `lock` or `extend`).
 
 While a lock is held, a plain `update`, a `delete` or a `move` by anyone other than the lock holder is blocked. The permission gate runs first, so an unauthorized caller still gets a "not allowed" answer rather than a hint that the entry is merely locked.
 

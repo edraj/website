@@ -96,7 +96,8 @@ A word with a digit (`x200`), a single letter, or a fragment of more than 200 of
 
 - **Locked rows are skipped.** On PostgreSQL it skips a row another transaction holds, and fills it on a later pass.
 - **Busy rows wait.** Outside a large backlog (more than 100,000 rows waiting) it fills a row only once the row has gone a minute unwritten, so a record a writer keeps rewriting waits until it is quiet. The first pass after a start fills every waiting row.
-- **Slow batches shrink.** A batch that takes over a second halves the next one, down to 10 rows, and quick ones double it back up to `SEARCH_TEXT_INDEX_BATCH_SIZE`; `SEARCH_TEXT_INDEX_PAUSE_MS` spaces them (see [Settings](/settings#general-configuration)).
+- **Slow batches shrink.** A batch that takes over a second halves the next one, down to 10 rows, and quick ones double it back up to `SEARCH_TEXT_INDEX_BATCH_SIZE`; `SEARCH_TEXT_INDEX_PAUSE_MS` spaces them (see [Settings](/settings#general-configuration)). With a large backlog on PostgreSQL 14 or later, the job reads the table once, a range of blocks at a time, and the pause also follows each range that held nothing to fill, so the reads are spread out as well as the writes.
+- **One server at a time.** Of the servers sharing a PostgreSQL database, one fills at a time, and the others log `search text: another dmart process is indexing; this one stands by`. Its turn is a lock held on a database connection of its own, which a pass checks every 30 seconds. When something has closed that connection (the database's `idle_session_timeout`, a firewall, `pg_terminate_backend`), the pass stops with a warning, `search text: this process lost the indexing lock …`, and keeps what it filled; the next pass takes the lock again.
 
 A word that starts with `-` is not an exclusion: it and the words typed next to it are matched as plain substrings. So is every plain word with `ENABLE_SMART_SEARCH=false`, in the `management` space, and on every table but entries (users, roles, groups, permissions, attachments): a case-insensitive substring of the shortname, payload, display names, descriptions and tags, read as JSON text, key names included.
 
@@ -1045,7 +1046,7 @@ The payload's schema says what the body holds. None of these names needs a schem
 | `report` | The query under `query`, beside whatever else the report keeps. |
 | `api` | The query under `request_body`. |
 | `metric` | A number and what it may be cut by: see [Metrics](/api-docs#metrics). |
-| `sql_query` | A `SELECT` over SQLite datasets and folders: see [SQL over SQLite datasets](/api-docs#sql-over-sqlite-datasets). |
+| `sql_query` | A `SELECT` over datasets (SQLite, CSV or JSON Lines) and folders: see [SQL over SQLite datasets](/api-docs#sql-over-sqlite-datasets). |
 
 ### Run it
 

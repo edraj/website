@@ -49,7 +49,7 @@ The meta simply references the body file and names the schema:
 
 ## 3. The `folder_rendering` schema — centralized & exact
 
-Every folder body that names `folder_rendering` as its schema (cxb's folder editor always does) is validated against a **single** canonical schema that lives in the `management` space at `management/schema/folder_rendering`. Every start creates that schema when it is missing, and never overwrites an edited copy. Two design decisions make it strict and safe:
+Every folder body that names `folder_rendering` as its schema (cxb's folder editor always does) is validated against a **single** canonical schema that lives in the `management` space at `management/schema/folder_rendering`. Every start creates that schema when it is missing, and replaces a stock copy no one has edited with the one the server ships. It never overwrites an edited copy: a property that copy lacks, such as `require_revision`, is refused until an operator adds it there. Two design decisions make it strict and safe:
 
 **Centralized** The schema validator special-cases the shortname `folder_rendering` and always resolves it from the `management` space — so one definition governs all spaces, and you never copy it per space.
 
@@ -118,6 +118,7 @@ These decide _which_ entries the listing loads, in what order, and how it behave
 | `disable_filter` | `boolean` | Meant to hide the search/filter icon for this folder; neither bundled UI reads it. |
 | `expand_children` | `boolean` | cxb and catalog's admin pages then list the folder's whole subtree, not just the entries directly inside it. Catalog's folder pages do not read it: their feed always lists the subtree, and their other views the folder's own entries, with its subfolders as links above them. |
 | `stream` | `boolean` | Enables a folder-level **websocket watch**: cxb and catalog's folder pages subscribe to the folder. cxb flags its Refresh button when an entry changes, and catalog reloads its feed view, not its other views, when an entry is created, updated or deleted. Only subscribers who may read the changed record hear of it. |
+| `require_revision` | `boolean` | An update of an entry in the folder must name the `revision` its writer read; one that does not is refused. Unlike the rest of this table, the **server** enforces it. See [Requiring the revision](#requiring-the-revision). |
 
 ## 8. `index_attributes` in depth
 
@@ -185,11 +186,48 @@ Catalog's folder pages, `/cat/catalogs/<space>/<folder>`, open a folder as a tab
 - **In either table,** a column of a field the reader may not see is left out. A field or a value inside one sorts where its key is a plain name; the Name, tag and meta columns do not sort. Tags show as chips, and clicking one filters by it.
 - **Views:** the board groups by the last choice field, the calendar shows the first date field and is offered only when there is one, and the gallery shows the first file field. The choice fields are the filters.
 - **Tags:** every view lists the tags of the folder's items, the 200 most used spellings at most, with how many carry each, counted by the server over every page under the search and filters that are on. In the feed, the type and status filters narrow only the cards already loaded, in the browser, and the counts leave them out. Choosing tags keeps the items that carry every one chosen, spellings that differ only in case are one tag, and the choice holds from one view to another. Clicking a tag in the graph filters by it too.
-- **Settings** are one `catalog_settings` item in the folder's `filter` list: `opens_as`, the view the folder opens as (`table`, `cards`, `board`, `calendar`, `gallery`, `graph` or `feed`; without one, `table`), `no_filter`, the choice fields not offered as filters, and the folder's `icon` and `color`, names from catalog's own lists. A reader's own choice of view is kept in their browser, for that folder.
+- **Settings** are one `catalog_settings` item in the folder's `filter` list: `opens_as`, the view the folder opens as (`table`, `cards`, `board`, `calendar`, `gallery`, `graph` or `feed`; without one, `table`), `no_filter`, the choice fields not offered as filters, `graph_hubs` and `graph_color` (below), and the folder's `icon` and `color`, names from catalog's own lists. A reader's own choice of view is kept in their browser, for that folder.
+- **Graph:** the graph view links each item to hubs: its tags and its choice fields' values, unless the folder's `graph_hubs` lists what to use, `tags` and field keys of choice or short-text fields. `graph_color` names a choice or short-text field whose value colours the items: its first eight values (a choice field's in its own order, then any others by name) take the chart colours, and the rest, and items without a value, share one, "Other or none", with a legend under the graph. The Fields page sets both: a **Graph hub** box on each such field (ticked for a choice field), **Tags as graph hubs**, and **Colour graph items by**. It stores no `graph_hubs` when the choice is the default, and refuses to save with no hub at all. Clicking a hub filters by it only for a field the folder offers as a filter.
 - **The Fields page,** for whoever may update the folder and write its schema, edits the fields with a preview. For a schema with no `x-dmart-field-order`, saving writes one, in the order the page shows, so the items are named from then on by the first short text field (below). It writes them into the schema, making `/schema/catalog_<folder path>` when the folder has none, and writes `index_attributes`, `content_schema_shortnames` (with that schema first) and the `catalog_settings` item into the folder, changing no other key. A folder that listed no schema then holds its children to that one: a child naming another schema is refused (see §10). It cannot edit a schema whose root uses `oneOf`, `anyOf`, `allOf` or `$ref`.
 - **New item** is a form of the schema's fields, shown while `allow_create` is on, `content_resource_types` allows `content` and the reader may create content. It makes a `content` entry with a shortname the server picks and the folder's schema. In a folder with no fields, it opens the general entry form. Edit needs `allow_update` and the update grant.
 - **An item's name** comes from a field only in a folder whose schema has `x-dmart-field-order`, as every schema the Fields page writes does: its first short text field, else its first field. New item saves that value as the displayname, in English, Arabic and Kurdish, and Edit does so only when the field changed or the item has no displayname; the item's page shows it as the heading rather than among the fields. In a folder whose schema has no `x-dmart-field-order`, an item is called by its displayname: in the reader's language, else in English, Arabic, Kurdish or any other it is written in, else by its shortname. There New item and Edit ask for the displayname, optionally, in each of the site's languages, and Edit sends only the languages that changed, clearing one that was emptied.
-- **The space's own body** holds `catalog_settings` too: `is_catalog`, which New catalog sets, so the space's overview leaves out its all-items table, its link to the feed and New post; and its `icon` and `color`.
+- **The space's own body** holds `catalog_settings` too: `is_catalog`, which New catalog sets, so the space's overview leaves out its all-items table, its link to the feed and New post; `kind`, `blog` for a [blog](#blogs) and otherwise a collection; `template` and `published` (below); and its `icon` and `color`.
+
+#### Catalog pages
+
+A catalog's pages are Markdown entries in its `catalog_pages` folder. A fenced code block named `catalog-…` is drawn live from the catalog's data, and each of its lines is `key: value`. The page editor's **Insert block** menu writes them.
+
+````
+```catalog-dataset
+dataset: /sites/visits
+sql: SELECT month, sum(visits) AS value FROM data GROUP BY month ORDER BY month
+type: line
+```
+````
+
+- **`catalog-table`, `catalog-tiles`, `catalog-chart`** read `folder:`, a folder's subpath. A table takes `columns:`, `sort:` and `limit:` (10 by default, at most 100). A chart counts `field:`, a choice field (else the folder's first), or draws `metric:`, a [metric](/api-docs#metrics), cut by `by:` (`created:month, priority`) and narrowed by `where:` (`region=north`).
+- **`catalog-dataset`** charts one read-only `SELECT` over a SQLite, CSV or JSON Lines dataset: `dataset:` is the folder's subpath and the dataset's shortname, and `sql:` is the statement, on one line (without one, `SELECT * FROM data LIMIT 100`). A CSV or JSON Lines file is the table `data`; a SQLite file's tables keep their names. The number is the column named `value`, else the last one, and the other columns are what it is cut by; a column whose values all read as dates (`2026`, `2026-11`, `2026-11-01`) draws a line. `limit:` is 100 by default, at most 100. It runs as the reader, through [`/managed/data-asset/query`](/api-docs#sql-over-sqlite-datasets), so the reader needs to be signed in, `DATA_ASSET_SQL=true` and the right to download the dataset; on a [published](#publishing-a-catalog) page the block says it needs sign-in.
+- **`catalog-map`** with `folder:` and a place draws a map: `geo:`, a field holding `{"lat": …, "lon": …}`, or `lat:` and `lon:`, two number fields (a dotted key reaches inside a field). `style:` is `points` (clustered as you zoom out, coloured by `color:`, a choice field), `heat`, or `areas`, which shades `shape:`, a field holding GeoJSON, by `value:`, a number field; with only `shape:`, `areas` is the default. A map reads 1,000 items at most; a folder with more is read again for the points in each view. The base map is `CATALOG_MAP_TILES_URL` (see [Settings](/settings#server--network)); without it the points sit on a plain background. A `catalog-map` with none of `geo`, `lat` and `lon`, or `shape` draws the diagram of links between the folder's items.
+- **`catalog-filters`** puts one filter row at the top of the page: `date:` is `created_at`, `updated_at` or a date field, offered as a range, and `fields:` lists fields to narrow by (`fields: region, priority`); a field that is a choice in one of the page's folders offers its options. Tables, tiles, choice charts and maps add it to their search, a metric chart takes the values of fields that are its dimensions, and a dataset block takes none of it. A block names under it what it could not apply. The choice is kept in the page's address (`?from=2026-01-01&to=2026-03-31&f.region=north`), so a filtered view can be shared. Only a page's first `catalog-filters` block counts.
+- **`type:`** (`bar`, `line` or `stacked`) and **`title:`** shape a metric or dataset chart, and each of those can be shown as a table.
+
+#### Blogs
+
+New catalog's **Blog** template makes a catalog of kind `blog` with one folder of posts. A post is an item with the fields `name` (its title), `summary`, `body` (Markdown), `cover` (a file field holding a picture) and `published` (its publish date, `YYYY-MM-DD`), and its tags are the entry's own tags. A post without a `published` date is dated by its `created_at`. The blog's front page shows the newest post large, with its cover, then the rest newest first, with tags and months to narrow them. A post switched off (`is_active: false`) is a draft, and one dated after today is scheduled: both are shown, marked, only to those who may create entries in the folder.
+
+#### Catalog templates
+
+A catalog whose space body says `"catalog_settings": {"template": true}` is offered in New catalog, under "From your catalogs", to anyone who can read its space, with a Preview link. A pack ships that line in its space's meta, and whoever may update a catalog's space sets or clears it with **Offer as a template**. Using one makes a new space with the template's catalog settings and copies its schemas, its top-level folders, up to 50 items in each, and all its pages. A copy keeps an item's displayname, description, tags, relationships, `is_active` and a JSON, Markdown or text payload; files, owners, dates and history are not copied, nor are `template` and `published`, nor catalog's meetings and tasks. Nothing links the copy to its template.
+
+#### Publishing a catalog
+
+A catalog's **Publish** dialog, for whoever may create permissions and update roles in `management`, opens the folders chosen, and the pages if chosen, to readers who are not signed in, after an explicit confirmation. They read it at `/cat/p/{space}` (under `CAT_URL`): the catalog's mark, name and navigation, a blog's front page and posts, or a collection's first page, its other pages, tables and item pages. Publishing:
+
+- **makes or rewrites the permission `catalog_<space>_public`** in `management`: `view` and `query` on `content`, `folder`, `media` and `schema`, at the chosen folders, `catalog_pages` when pages are chosen, and `schema`, under the condition `is_active`, so a record switched off never reaches a visitor;
+- **adds it to the `world` role,** the anonymous user's (see [Access Control](/access-control)). The shared `world` permission is left as it is;
+- **records what is shown** in the space body, `"catalog_settings": {"published": {"folders": ["/posts"], "pages": true}}`, for the reader's navigation. What a visitor may read is the permission's alone.
+
+Unpublishing takes the permission off `world` and switches it off. A visitor reads through [`/public/query`](/api-docs#public-access-public), which `PUBLIC_QUERY_SNAPSHOT_SECONDS` can answer from a few seconds' copy. A post dated after today is left out by the reader, not by the server: a direct `/public/query` returns it.
 
 ## 10. Content policy is enforced on the server
 
@@ -238,6 +276,20 @@ Semantics that matter in practice:
 - A compound with list values runs one search per combination of them. A write that would need more than `UNIQUENESS_MAX_PROBES` searches (default `1000`, see [Settings](/settings)) is refused with `INVALID_DATA`.
 
 - Uniqueness fails closed, as the content policy does: when the check cannot run (the folder cannot be read, or a search fails), the write is refused with "uniqueness could not be verified" (`SOMETHING_WRONG`).
+
+### Requiring the revision
+
+With `"require_revision": true` in its body, a folder takes an update of an entry directly inside it only when the update names the revision its writer read (see [Writing over what was read](/entity-lifecycle#writing-over-what-was-read-revision)), so no write overwrites a change its writer never saw. An update that names none is refused with `MISSING_DATA` (202, HTTP 400), `this folder requires the revision you read: send "revision" with the update`, and writes nothing. One that names a revision the entry has moved past answers `CONFLICT` (409), as anywhere.
+
+- **A client's update of an entry** is held to it: `update` and `patch`, `assign`, `update_acl`, a workflow step through progress-ticket or MCP's `dmart_progress` (the body's `revision`), and MCP's `dmart_update`. Moves and deletes are not.
+
+- **Writes the server makes over what it has just read** carry that revision themselves, so they need none from the caller: the `collaborators.processed_by` a ticket's lock sets, each row of a saved [alteration](/api-docs#alterations), and an integration record's secrets as [`/oidc/clients/{client_id}/secrets`](/api-docs#integration-records) adds or removes them. A client in such a folder reads the entry, then sends its `revision` with its own write.
+
+- **Not held to it:** a CSV import's updates, a plugin's `save_entry`, and `Dmart.SqlAdapter`, which skip the folder's rules.
+
+- **Direct children only,** as the content policy: an update of the folder itself follows the folder that holds it.
+
+- **Setting it.** Write it into the folder's body through the API. The stock `folder_rendering` schema takes it, and an edited copy only once an operator adds it (see §3).
 
 ## 11. Default values
 

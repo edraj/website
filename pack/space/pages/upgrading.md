@@ -22,12 +22,71 @@ sudo apk upgrade dmart && sudo rc-service dmart restart
 - **At its first start,** the new version runs schema initialization, the search-text fill and any one-time `query_policies` rewrite the release brings, and builds any index it adds, which on a large `entries` table takes a while. On PostgreSQL several nodes take turns at these; see [Running several nodes](/technical#running-several-nodes), which also covers rolling back.
 - **The repositories** carry the five most recent releases.
 
-## Before restarting on 1.9.6
+## Before restarting on 1.9.7
 
-This release lets MCP clients of the 2026-07-28 revision work without a session, gives agents tools to share and lock an entry, adds a `roles` sign-in scope and a [`__current_user_groups__`](/access-control#naming-the-caller-in-a-filter) row-filter word, reads HTML as text in plain-word search, and on PostgreSQL pages quickly through a user's own records in a large folder. It changes no table, and its new settings all default to what 1.9.5 does. From 1.9.5, these change what a deployment does:
+This release lets a catalog be published on the web and adds blogs, maps, page-wide filters, dataset blocks, a theme and templates to the catalog app. It queries CSV and JSON Lines datasets with SQL, names a workflow step and the state it left in the step's events, and lets a folder require the revision on updates. On PostgreSQL, a delete or a move finds what is at a record's path through three new indexes. Its new settings are off by default. From 1.9.6, these change what a deployment does:
+
+- **Point dnf at `rpm/fc45`.** The Fedora package is built for Fedora 45 and published at `https://packages.imx.sh/rpm/fc45/x86_64`; `rpm/fc44` gets no new versions. Set the `baseurl` in `/etc/yum.repos.d/dmart.repo` to it (see [Package repositories](/installation#package-repositories)). The package carries the static binary, so it runs on Fedora 44 too. The EL9 repository is unchanged.
+- **On PostgreSQL, three indexes are built after the first start begins serving:** `idx_entries_space_subpath_c`, `idx_attachments_space_subpath_c` and `idx_histories_space_subpath_c`, which a delete or a move uses to find what is at a record's path. The start does not wait for them. They are built `CONCURRENTLY`, so reads and writes go on meanwhile, and until each is built, deletes and moves read more of the tables than they need. On a large database a build takes a while and needs disk the size of its index, and a long transaction delays it. The log says `concurrent index … built in …` for each. A restart during a build leaves that index invalid; the next start drops it and builds it again, while serving. Servers sharing one database build them one at a time, on one server. To have them ready before the upgrade, run these with `psql` while the current version serves, each on its own and outside a transaction; the upgraded server then skips them. If one is interrupted, `DROP INDEX CONCURRENTLY` it and run it again.
+
+  ```sql
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_entries_space_subpath_c
+      ON entries (space_name, subpath COLLATE "C");
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_attachments_space_subpath_c
+      ON attachments (space_name, subpath COLLATE "C");
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_histories_space_subpath_c
+      ON histories (space_name, subpath COLLATE "C");
+  ```
+
+- **New settings, off by default:** `PUBLIC_QUERY_SNAPSHOT_SECONDS` (0) keeps a visitor's `/public/query` answer for the next visitor asking the same, and `CATALOG_MAP_TILES_URL` (empty) names the base map under catalog maps (see [Settings](/settings)).
+- **`folder_rendering` takes `require_revision`.** A stock, unedited `folder_rendering` schema gets the field at the first start; an edited one needs it added by hand before a folder can set it. A folder whose body says `"require_revision": true` refuses an update, a workflow step included, that does not send the revision it read; a ticket's lock, a saved alteration and an integration record's secret change carry the revision they read.
+- **A saved alteration writes each record over the revision its query read:** a record changed in between is listed in `failed` with `CONFLICT`, and the others go through (see [Alterations](/api-docs#alterations)).
+- **A workflow step's update events carry `workflow_action` and `previous_state`** beside `state`, so a plugin acts on the step from the event alone.
+- **Run `dmart check`** after the first start: it lists a schema whose body is not a JSON object as `schema_body_not_object`. The schema-reference job leaves such a schema without a version and goes on linking records.
+- **`SEARCH_TEXT_INDEX_PAUSE_MS` paces a sweep's reads as well,** after each step that found nothing to fill, so a pause set for the writes makes a whole-table sweep take longer. A pass that loses its database lock stops with a warning, and the next pass takes it again.
+- **Rolling back to 1.9.6** needs `PUBLIC_QUERY_SNAPSHOT_SECONDS` and `CATALOG_MAP_TILES_URL` taken out of `config.env` first, if they were added. The three indexes can stay; 1.9.6 neither uses nor removes them. 1.9.6 ignores `require_revision`, so those folders take updates without a revision again. A catalog published on the web stays readable to visitors through `/public` after the rollback, while its `/cat/p/<space>` pages are gone: unpublish it first, or take `catalog_<space>_public` off the `world` role.
+
+### Upgrading a large database from 1.9.4 or earlier
+
+From 1.9.4 or earlier, 1.7.x included, the first start does more:
+
+- **It serves only once four index builds and two constraint checks finish,** whatever `ENABLE_SCHEMA_REFERENCE_BACKFILL` says: the indexes `idx_entries_schema_uuid`, `idx_entries_schema_ref_pending`, `idx_entries_search_names_pending` and `idx_users_acl_gin`, then the constraints `entries_schema_body_object` and `entries_schema_uuid_fkey`, each check a full read of `entries`. On a large table that is a long first start. All of them can be made beforehand, under the same names, while the old version serves; the upgraded server then builds and checks nothing. Run each statement on its own, outside a transaction, off-peak, together with the three indexes above. A statement the current version has already run changes nothing, and an `ADD CONSTRAINT` that already ran answers that the constraint exists, which is fine:
+
+  ```sql
+  SET lock_timeout = '3s';  -- run an ALTER that times out again
+  ALTER TABLE entries ADD COLUMN IF NOT EXISTS version INTEGER;
+  ALTER TABLE entries ADD COLUMN IF NOT EXISTS schema_uuid UUID;
+  ALTER TABLE entries ADD COLUMN IF NOT EXISTS schema_version INTEGER;
+  ALTER TABLE entries ADD COLUMN IF NOT EXISTS search_names TEXT;
+  RESET lock_timeout;
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_entries_schema_uuid
+      ON entries (schema_uuid) WHERE schema_uuid IS NOT NULL;
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_entries_schema_ref_pending
+      ON entries (uuid) WHERE schema_uuid IS NULL AND resource_type <> 'schema'
+      AND (payload->>'schema_shortname') <> '';
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_entries_search_names_pending
+      ON entries (space_name) WHERE search_names IS NULL;
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_users_acl_gin
+      ON users USING GIN (acl jsonb_path_ops) WHERE acl IS NOT NULL AND acl <> '[]'::jsonb;
+  SET lock_timeout = '3s';
+  ALTER TABLE entries ADD CONSTRAINT entries_schema_body_object
+      CHECK (resource_type <> 'schema' OR COALESCE(jsonb_typeof(payload->'body'), '') = 'object') NOT VALID;
+  ALTER TABLE entries ADD CONSTRAINT entries_schema_uuid_fkey
+      FOREIGN KEY (schema_uuid) REFERENCES entries (uuid) NOT VALID;
+  RESET lock_timeout;
+  ALTER TABLE entries VALIDATE CONSTRAINT entries_schema_body_object;
+  ALTER TABLE entries VALIDATE CONSTRAINT entries_schema_uuid_fkey;
+  ```
+
+  The first `VALIDATE` fails while a schema record's body is not a JSON object, so this count must be 0 first: `SELECT count(*) FROM entries WHERE resource_type = 'schema' AND COALESCE(jsonb_typeof(payload->'body'), '') <> 'object'`. The two `VALIDATE`s block neither reads nor writes. An interrupted index build leaves the index invalid: `DROP INDEX CONCURRENTLY` it and run it again.
+- **From before 1.8.8, every row of `entries` is written once** after the start, to fill `search_names`: a sweep of the whole table, in the background. `SEARCH_TEXT_INDEX_PAUSE_MS`, set before the first start, spreads it out; `ENABLE_SMART_SEARCH=false` stops it, and plain-word search then matches by substring.
+- **From before 1.8.7, query policies are rewritten once,** in the background after the start, only the rows whose policies change; no setting turns it off. Rows a server of the old version writes to the same database meanwhile keep the old form, so keep an overlap of versions short, and once every server runs the new version, run [`dmart update_query_policies --all-tables`](/cli#12-update_query_policies).
+- **From 1.7.x, or a 1.8.x configuration that still signs with HS256,** take `JWT_SECRET`, `JWT_ACCEPT_HS256` and `JWT_SIGNING_ALG=HS256` out of `config.env` first: a 1.9.x start refuses them and names the line. Tokens signed with HS256 are not accepted, so people signed in on the old version sign in again.
+
+From 1.9.5, 1.9.6's changes apply as well. It lets MCP clients of the 2026-07-28 revision work without a session, gives agents tools to share and lock an entry, adds a `roles` sign-in scope and a [`__current_user_groups__`](/access-control#naming-the-caller-in-a-filter) row-filter word, reads HTML as text in plain-word search, and on PostgreSQL pages quickly through a user's own records in a large folder. It changes no table, and its new settings all default to what 1.9.5 does. These change what a deployment does:
 
 - **Run [`dmart reindex-search`](/cli#29-reindex-search) once after the upgrade,** for every space or one at a time with `--space <name>`. Plain-word search reads HTML as text in any field and decodes entities (see [Plain-text search](/query-search#plain-text-search)), but an entry keeps the search text it was saved with until it is saved again. The command reads every entry and rewrites in place only those whose text changes, in practice those holding `<` or `&`, and every entry stays searchable meanwhile. On a large database, running it only for the spaces that hold such entries makes it much shorter. `--batch-size` and `--pause-ms` pace it; on a large or replicated database, a pause spreads its writes over longer.
-- **From 1.9.4 or earlier on a large database, decide on the schema-reference backfill before the first start.** That start links every record that names a schema to it, one write per record: on tens of millions of records, about a rewrite of the table, replicated in full. Pace it with `SCHEMA_REFERENCE_BACKFILL_BATCH_SIZE` and `SCHEMA_REFERENCE_BACKFILL_PAUSE_MS`, or set `ENABLE_SCHEMA_REFERENCE_BACKFILL=false`: a record is still linked whenever it is written, and a schema records still name stays protected from deletion either way (see [Settings](/settings#general-configuration)). Servers sharing one database each run it, so keep it on in one of them at most. Go from 1.9.4 or earlier straight to 1.9.6, since 1.9.5 has none of these settings.
+- **From 1.9.4 or earlier on a large database, decide on the schema-reference backfill before the first start.** That start links every record that names a schema to it, one write per record: on tens of millions of records, about a rewrite of the table, replicated in full. Pace it with `SCHEMA_REFERENCE_BACKFILL_BATCH_SIZE` and `SCHEMA_REFERENCE_BACKFILL_PAUSE_MS`, or set `ENABLE_SCHEMA_REFERENCE_BACKFILL=false`: a record is still linked whenever it is written, and a schema records still name stays protected from deletion either way (see [Settings](/settings#general-configuration)). Servers sharing one database each run it, so keep it on in one of them at most. Go from 1.9.4 or earlier straight to 1.9.6 or later, since 1.9.5 has none of these settings.
 - **A schema that records name cannot be moved to another folder of its space** either: any move of it is refused (`CANNT_DELETE`), as a rename or a move to another space is.
 - **MCP clients of the 2026-07-28 revision work without a session.** Each request names its version, any node answers it, and a restart or an upgrade loses only a call in flight. A proxy in front of `/mcp` passes the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, and buffers no `subscriptions/listen` stream, as it buffers no session stream (see [Model Context Protocol](/api-docs#model-context-protocol-mcp)). Clients of the three older revisions keep their sessions.
 - **A delete, a share or a `human_only` step over 2026-07-28 asks the person through the call's own answer,** under a state signed with a key the first start makes in the database and every node shares. Nothing is set (see [Keys](/settings#keys)).

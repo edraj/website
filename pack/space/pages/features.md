@@ -14,7 +14,7 @@ DMART treats data as a first-class citizen, moving beyond traditional database c
 
 **Hierarchical** Organize data into intuitive Spaces and Subpaths, similar to a file system.
 
-**Catalogs** In the catalog app, a folder opens as a table, cards, a board, a calendar, a gallery or a graph, with fields its editors choose on a Fields page and readers filter and sort by. New catalog sets up a space in four steps, from a template or blank, with sample rows or a CSV file. Items link to one another and open beside their folder, a catalog's Markdown pages show live tiles, charts and tables read from its folders, and charts of its [metrics](/api-docs#metrics), and nest under one another as a knowledge base, and its meetings keep their action items (see [Catalog folder pages](/folders#catalog-folder-pages)).
+**Catalogs** In the catalog app, a folder opens as a table, cards, a board, a calendar, a gallery or a graph, with fields its editors choose on a Fields page and readers filter and sort by. New catalog sets up a space in four steps, from a template, a blog or blank, with sample rows or a CSV file, or copies a catalog offered as a template. Items link to one another and open beside their folder, and its meetings keep their action items. A catalog's Markdown pages nest under one another as a knowledge base and show live tiles, tables, charts of its folders, [metrics](/api-docs#metrics) and SQL over its datasets, and maps of its places, and may carry one filter row for the whole page (see [Catalog folder pages](/folders#catalog-folder-pages) and [Catalog pages](/folders#catalog-pages)). A blog's posts read newest first, with drafts and scheduled posts shown only to their writers. A catalog can be [published](/folders#publishing-a-catalog) for readers who are not signed in, and an admin gives catalog a colour preset, the site's name and a logo on its Theme page.
 
 **Multilingual** Display names and descriptions are kept side by side in any of 28 languages, from Arabic, English and Kurdish to Chinese and Syriac.
 
@@ -41,7 +41,7 @@ Finding information is effortless with DMART's robust search engine.
 
 - **Saved Queries:** Keep a query as an entry, with parameters for callers to fill in, and run it by name from an app, a CSV export or an AI agent. It always runs with the caller's own permissions, and can be published for visitors who are not signed in (see [Saved queries](/query-search#saved-queries)).
 
-- **SQL over SQLite datasets:** A SQLite file stored as a data asset can be queried with one read-only `SELECT`, alone or joined with others and with a folder's live entries, by anyone who may download it, and a saved SQL query can be published for callers to fill in. Off unless `DATA_ASSET_SQL=true` (see [SQL over SQLite datasets](/api-docs#sql-over-sqlite-datasets)).
+- **SQL over datasets:** A SQLite, CSV or JSON Lines file stored as a data asset can be queried with one read-only `SELECT` (a CSV or JSON Lines file as one table, `data`), alone or joined with others and with a folder's live entries, by anyone who may download it, and a saved SQL query can be published for callers to fill in. Off unless `DATA_ASSET_SQL=true` (see [SQL over SQLite datasets](/api-docs#sql-over-sqlite-datasets)).
 
 ## 3. Collaboration & Workflow Automation
 

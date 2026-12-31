@@ -209,7 +209,7 @@ Some codes look like HTTP statuses and are not: `400` is a name already taken (H
 | `code` | Name | HTTP | When |
 |---|---|---|---|
 | 402 | `INVALID_DATA` | 400 | A body, field, file or route value fails validation: a schema, a shortname or subpath pattern, a search the parser refuses. Also a create, or an update that changes `schema_shortname`, naming a schema the space does not have (management's, for a core schema): "schema '<name>' does not exist in space '<space>'". Also a relationship target that is missing or that the caller may not read ("relationship target not found"), and a user's mailbox or alias that another account holds, or email or phone that an account in another folder holds ("already in use"). |
-| 202 | `MISSING_DATA` | 400 | A required field or file is missing. |
+| 202 | `MISSING_DATA` | 400 | A required field or file is missing, such as the `revision` a folder with `require_revision` asks of an update. |
 | 220 | `OBJECT_NOT_FOUND` | 404 | The record, schema or folder named is not there, or is hidden from the caller (see above). |
 | 400 | `SHORTNAME_ALREADY_EXIST` | 409 | A record already holds the name, or another unique column (the message names the column). |
 | 404 | `SHORTNAME_DOES_NOT_EXIST` | 404 | The ticket, attachment, user, role, group, permission, space or saved query named is not there, or is hidden from the caller. |
@@ -1096,6 +1096,13 @@ Resolves a short token and issues a `302` redirect to its original URL (anonymou
 
 A SQLite database stored as a `data_asset` attachment, with content type `sqlite` (an upload ending in `.sqlite` or `.db`, or sent as `application/vnd.sqlite3`), can be queried with SQL. Anyone who may download it may run one read-only `SELECT` over it, alone or joined with other datasets and with a folder's live entries. It is off unless `DATA_ASSET_SQL=true` (see [Settings](/settings#sql-over-sqlite-datasets-opt-in)); while off, these routes answer `INVALID_ROUTE` (HTTP 400). While it is on, an upload of a `sqlite` dataset that is not a sound SQLite database (SQLite's header, and `PRAGMA quick_check`) is refused with `INVALID_DATA`.
 
+**CSV and JSON Lines datasets.** A `data_asset` with content type `csv` (an upload ending in `.csv`, or sent as `text/csv`) or `jsonl` (ending in `.jsonl` or `.ndjson`, or sent as `application/jsonlines` or `application/x-ndjson`) is a dataset too. It reads as a database with one table, `data` (`key.data`, or plain `data` when the query names one such dataset), built from the file the first time it is queried and kept with the other datasets' copies (`DATA_ASSET_SQL_CACHE_DIR`); a changed file gets a new table.
+
+- **CSV:** the first row names the columns. A blank name becomes `column_N`, and a name repeated, ignoring case, gets `_2`, `_3`. Quoted fields, `""` inside quotes and line breaks inside quotes are read as RFC 4180 has them, and blank lines are skipped. The file must be UTF-8; a byte-order mark is fine.
+- **JSON Lines:** one object per line, blank lines skipped. Every key any line has is a column, in the order first seen. A missing key or `null` is `NULL`, `true` and `false` are 1 and 0, and a nested object or array is its JSON text.
+- **Column types:** `INTEGER` when every non-empty value is a whole number, else `REAL` when every one is a number, else `TEXT`. An empty value is `NULL`. A number written with separators (`1,300,000`) is text.
+- **A file that cannot be read** this way, or has more than 1,000 columns, is refused when it is queried, with `INVALID_DATA` and the reason (`not a usable CSV dataset: a quoted CSV field is not closed`).
+
 POST `/managed/data-asset/query`
 
 Runs one read-only statement over the datasets and folders the body names.
@@ -1130,7 +1137,7 @@ Runs one read-only statement over the datasets and folders the body names.
 - **`sql`** is one statement, in SQLite's dialect, that only reads: `SELECT`, with `WITH` and `VALUES`. The pragmas that describe a table or an index work too, as functions or statements: `pragma_table_info('orders', 'sales')`, and `table_xinfo`, `table_list`, `index_list`, `index_info`, `index_xinfo` and `foreign_key_list`. Anything else is refused with `INVALID_DATA` (HTTP 400): a write, `ATTACH`, `DETACH`, a transaction, any other pragma, and a second statement. So is SQL that SQLite does not accept, with SQLite's message, and so are `randomblob`, `zeroblob`, `load_extension`, `fts3_tokenizer`, `sqlite_offset`, and the functions that describe the SQLite build (`sqlite_version`, `sqlite_source_id`, `sqlite_compileoption_used`, `sqlite_compileoption_get`).
 - **`params`** fill the statement's named parameters (`:year`, `$year` or `@year`). Every value is bound, never pasted into the SQL. Strings, numbers and `null` bind as themselves, `true` and `false` as 1 and 0, and an object or array as its JSON text, for SQLite's JSON functions. A parameter with no value in `params`, or a bare `?`, is refused with `INVALID_DATA`.
 - **The answer.** `columns` gives each column's name, and its declared `type` when it is read straight from a table. A value is a number, a string or `null`; a blob comes as base64. `truncated` is true when the row cap, or the 16 MB cap on a result, cut the rows, and `truncated_tables` names each folder table that was cut. A query that returns no rows has no `rows` key, as any empty value is left out (see [the response envelope](#response-envelope)). With `"format": "csv"` the rows come as a `text/csv` file with a header row, and a text cell that a spreadsheet would run as a formula gets a leading `'`.
-- **Who may query what.** A caller may name a dataset only if it may download it, as `/managed/payload` decides: the attachment's own type, the entry it hangs off, that entry's ACL and its row filters. A dataset the caller may not download answers as one that is not there (`OBJECT_NOT_FOUND`, 404), and one that is not a `sqlite` data asset answers `INVALID_DATA`. SQL has no permission of its own, since it shows nothing a download does not, and a folder's entries reach the SQL as `/managed/query` would return them to the caller. Free-form SQL needs a session: there is no public route for it.
+- **Who may query what.** A caller may name a dataset only if it may download it, as `/managed/payload` decides: the attachment's own type, the entry it hangs off, that entry's ACL and its row filters. A dataset the caller may not download answers as one that is not there (`OBJECT_NOT_FOUND`, 404), and one that is not a `data_asset` of content type `sqlite`, `csv` or `jsonl` answers `INVALID_DATA`. SQL has no permission of its own, since it shows nothing a download does not, and a folder's entries reach the SQL as `/managed/query` would return them to the caller. Free-form SQL needs a session: there is no public route for it.
 - **Limits.** A query is stopped after `DATA_ASSET_SQL_TIMEOUT_MS` (2 seconds by default) with `SQL_TIMEOUT` (122). At most `DATA_ASSET_SQL_MAX_CONCURRENT` queries run at once, and `DATA_ASSET_SQL_MAX_CONCURRENT_PER_USER` of one caller's; past either the answer is `SQL_BUSY` (123, HTTP 503). The SQL may be up to 100,000 characters, with up to 100 parameters.
 - **How a query is kept to reading.** The SQL runs inside DMART, on a SQLite connection of its own that sees only the datasets named and the folder tables written into it, never DMART's own database. Each dataset is attached read-only and immutable, from a copy checked against the checksum stored at upload, and no further `ATTACH` is possible. Defensive mode is on, the datasets' schemas are not trusted, an authorizer allows reading and nothing else, SQLite's limits on lengths, expression depth and compound selects are lowered, and extension loading stays off. What running in-process cannot do is cap one query's memory or contain a crash in SQLite, so datasets come only from those who may upload a `data_asset`.
 - **The log.** Every query is logged at Information: the caller, the datasets, a hash of the SQL, and the rows returned and time taken, or the error.
@@ -1272,7 +1279,7 @@ Run it with POST `/managed/apply-alteration/shop/close_paid`:
 }
 ```
 
-It runs as whoever calls it: they must be able to read the alteration, it changes only the records they could list and update themselves, and each change is in that record's history under their name. A record that could not be updated is listed in `failed` with its `shortname`, `subpath`, `error` and `code`, and the others still go through. An alteration with `is_active: false` is refused (`NOT_ALLOWED`). One the caller cannot read answers as if it were not there (`SHORTNAME_DOES_NOT_EXIST`).
+It runs as whoever calls it: they must be able to read the alteration, it changes only the records they could list and update themselves, and each change is in that record's history under their name. Each record is written over the revision the alteration's query read, so one changed since then is listed as failed (`CONFLICT`). A record that could not be updated is listed in `failed` with its `shortname`, `subpath`, `error` and `code`, and the others still go through. An alteration with `is_active: false` is refused (`NOT_ALLOWED`). One the caller cannot read answers as if it were not there (`SHORTNAME_DOES_NOT_EXIST`).
 
 ## Public Access `/public`
 
@@ -1283,6 +1290,8 @@ Endpoints for unauthenticated or public access (if configured).
 POST `/public/query`
 
 Executes a query publicly, as the anonymous user: it sees what the `world` permission grants (see [Access Control](/access-control)). The `events` feed is not served here.
+
+With `PUBLIC_QUERY_SNAPSHOT_SECONDS` above 0, a successful answer is kept that many seconds and served to the next caller who sends the same query, so the blocks of a [published catalog](/folders#publishing-a-catalog) do not query the database for every visitor. Every caller here is anonymous, so the answer is the same for all; the key is the whole query body, `jq_filter` included, and whether owners are left out. At most 2,000 answers are kept at once; past that, a new query goes uncached until older ones expire. A change, unpublishing included, reaches callers within those seconds. `GET /public/query/…` is not kept.
 
 GET `/public/query/{type}/{space}/{subpath}`
 
@@ -1328,7 +1337,7 @@ This narrows only the saved query. `/public/query` still lists and searches any 
 
 GET `/public/client-config`
 
-The server's values a frontend needs, for one that DMART does not serve itself: `otp_length`, `otp_resend_after`, `otp_token_ttl`, `max_upload_size_mb`, `default_query_limit`, `max_query_limit`, `ui_list_limit`, `password_rule_custom` and, when one is set, `password_hint`, `username_rule_custom` and, when one is set, `username_hint`, `sign_up_open` (whether anyone may make their own account: `IS_REGISTRABLE` with a channel in `REGISTRATION_ENABLED_CHANNELS`), plus `backend_timeout` in milliseconds (`REQUEST_TIMEOUT` plus 5 s), a floor for the client's own timeout.
+The server's values a frontend needs, for one that DMART does not serve itself: `otp_length`, `otp_resend_after`, `otp_token_ttl`, `max_upload_size_mb`, `default_query_limit`, `max_query_limit`, `ui_list_limit`, `password_rule_custom` and, when one is set, `password_hint`, `username_rule_custom` and, when one is set, `username_hint`, `sign_up_open` (whether anyone may make their own account: `IS_REGISTRABLE` with a channel in `REGISTRATION_ENABLED_CHANNELS`), `map_tiles_url` when `CATALOG_MAP_TILES_URL` is set, plus `backend_timeout` in milliseconds (`REQUEST_TIMEOUT` plus 5 s), a floor for the client's own timeout.
 
 ```json
 {
@@ -1348,6 +1357,18 @@ The server's values a frontend needs, for one that DMART does not serve itself: 
   }
 }
 ```
+
+GET `/public/catalog-theme`
+
+The theme an administrator chose on catalog's **Theme** page, for every visitor's browser: the preset's name (`default`, `daftar`, `ocean` or `sand`), the site's name in each language, and whether there is a logo. It is read from the `content` entry `management/catalog/theme`, whose body is `{"preset": "ocean", "site_name": {"en": "City data", "ar": "…"}}`, and only while that entry is active; otherwise the answer is the `default` preset with no names and no logo. Only a known preset goes out, and only names of 1 to 80 characters under a language code of 2 to 8 lowercase letters or `-`. The colours are catalog's own, so nothing stored there becomes CSS. It may be cached for a minute.
+
+```json
+{ "status": "success", "attributes": { "preset": "ocean", "site_name": { "en": "City data" }, "logo": true } }
+```
+
+GET `/public/catalog-theme/logo`
+
+The logo: the `media` attachment `logo` of that entry, served only when it is a PNG, JPEG or WebP file (by its name's extension) of at most 2 MB, never SVG. Otherwise, or while the entry is not active, the answer is 404. It may be cached for five minutes.
 
 GET `/public/byuuid/{uuid}`
 
@@ -1826,7 +1847,7 @@ The MCP server exposes these tools to agents. Every tool runs under the caller's
 | `dmart_history` | Retrieve the change history of an entry. It needs `view` or `query` on `history` at the entry's folder, as a `history` query does; without it the tool returns no changes. |
 | `dmart_download` | Download the raw payload / attachment of an entry. An attachment the caller may not read answers the tool error `attachment not found`, as a missing one does. |
 | `dmart_semantic_search` | Natural-language vector search (requires pgvector + an embedding provider, same as `/managed/semantic-search`). Takes the same `mode`: `"hybrid"`, with `space_name`, adds the word search; and the same `search` and `facets`. |
-| `dmart_sql` | One read-only SQL `SELECT` over SQLite datasets, taking `space_name`, `assets` (datasets or folders), `sql`, `params` and `limit` as [`/managed/data-asset/query`](#sql-over-sqlite-datasets) does, and answering its columns and rows as JSON. Needs `DATA_ASSET_SQL`; without it the tool answers an error. |
+| `dmart_sql` | One read-only SQL `SELECT` over SQLite, CSV and JSON Lines datasets, taking `space_name`, `assets` (datasets or folders), `sql`, `params` and `limit` as [`/managed/data-asset/query`](#sql-over-sqlite-datasets) does, and answering its columns and rows as JSON. Needs `DATA_ASSET_SQL`; without it the tool answers an error. |
 | `dmart_dataset_schema` | A dataset's tables and views, their columns and types, and each table's row count, from `space_name`, `subpath` and `shortname`. Needs `DATA_ASSET_SQL`. |
 | `dmart_execute` | Run a saved query (a `query`, `report`, `api`, `sql_query` or [metric](#metrics) entry) by its address, with `params` filling its parameters, as `/managed/execute` does. Rows are capped at 50, 500 for an aggregation, and its `jq_filter` applies. |
 | `dmart_progress` | Take a ticket's next workflow step, as `/managed/progress-ticket` does: an `action` its current state offers the caller's roles, with `resolution` and `comment` when needed and an optional `revision`. A step marked `human_only` is taken only when the person confirms it in their own client (see **Confirmations** below and [Tickets](/tickets)). |
