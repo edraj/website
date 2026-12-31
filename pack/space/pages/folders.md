@@ -280,9 +280,9 @@ Semantics that matter in practice:
 
 With `"require_revision": true` in its body, a folder takes an update of an entry directly inside it only when the update names the revision its writer read (see [Writing over what was read](/entity-lifecycle#writing-over-what-was-read-revision)), so no write overwrites a change its writer never saw. An update that names none is refused with `MISSING_DATA` (202, HTTP 400), `this folder requires the revision you read: send "revision" with the update`, and writes nothing. One that names a revision the entry has moved past answers `CONFLICT` (409), as anywhere.
 
-- **A client's update of an entry** is held to it: `update` and `patch`, `assign`, `update_acl`, and MCP's `dmart_update`. Moves and deletes are not.
+- **A client's update of an entry** is held to it: `update` and `patch`, `assign`, `update_acl`, a workflow step through progress-ticket or MCP's `dmart_progress` (the body's `revision`), and MCP's `dmart_update`. Moves and deletes are not.
 
-- **Writes the server makes over what it has just read** carry that revision themselves, so they need none from the caller: a workflow step (progress-ticket and MCP's `dmart_progress`), the `collaborators.processed_by` a ticket's lock sets, and each row of a saved [alteration](/api-docs#alterations). A step still takes a `revision` in its body, which then must be the ticket's. A client in such a folder reads the entry, then sends its `revision` with its own write.
+- **Writes the server makes over what it has just read** carry that revision themselves, so they need none from the caller: the `collaborators.processed_by` a ticket's lock sets, and each row of a saved [alteration](/api-docs#alterations). A client in such a folder reads the entry, then sends its `revision` with its own write.
 
 - **Not held to it:** a CSV import's updates, a plugin's `save_entry`, and `Dmart.SqlAdapter`, which skip the folder's rules.
 

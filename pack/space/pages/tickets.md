@@ -174,7 +174,7 @@ PUT /managed/progress-ticket/applications/api/v1/tickets/TCK_1042/reject
 }
 ```
 
-The body accepts `resolution` _or_ `resolution_reason` (both map to the ticket's `resolution_reason` column, and `resolution_reason` wins when both are sent), plus an optional `comment` and an optional `revision`, the ticket's as read, which takes the step only while the ticket is still at it. A missing/empty body is allowed for transitions that do not require a resolution, in a folder with [`require_revision`](/folders#requiring-the-revision) too: a step is written over the ticket as the server read it.
+The body accepts `resolution` _or_ `resolution_reason` (both map to the ticket's `resolution_reason` column, and `resolution_reason` wins when both are sent), plus an optional `comment` and an optional `revision`, the ticket's as read, which takes the step only while the ticket is still at it. A missing/empty body is allowed for transitions that do not require a resolution, except in a folder with `require_revision`, where a step without `revision` is refused with `MISSING_DATA` (see [Requiring the revision](/folders#requiring-the-revision)).
 
 The [CLI](/cli)'s `progress <subpath> <shortname> <action>` progresses a ticket in its current space, but sends no body, so it cannot take a transition with `resolution_required`; use the endpoint for those.
 
@@ -223,6 +223,7 @@ The rejections are explicit. A few representative errors (all returned as `statu
 | Action isn't a valid transition from the current state | `INVALID_TICKET_STATUS` — "You can't progress from {state} using {action}" |
 | Actor lacks a required role | `INVALID_TICKET_STATUS` — "You don't have the permission to progress this ticket with action {action}" |
 | Resolution required but omitted | `MISSING_DATA` — "this transition requires a resolution_reason" |
+| The ticket's folder has `require_revision` and the body names no `revision` | `MISSING_DATA` — "this folder requires the revision you read: …" |
 | Caller lacks the `progress_ticket` action on the ticket | `NOT_ALLOWED` — "no progress_ticket access" |
 | The ticket changed after the transition was evaluated, such as by a competing transition | `CONFLICT` (HTTP 409) — "entry changed; …" |
 
@@ -302,7 +303,7 @@ PUT    /managed/lock/ticket/applications/api/v1/tickets/TCK_1042
 DELETE /managed/lock/applications/api/v1/tickets/TCK_1042
 ```
 
-A lock lasts `LOCK_PERIOD` seconds (300 by default); the holder locking again extends it, and anyone else gets `LOCKED_ENTRY`, naming the holder. Locking a ticket also sets `collaborators.processed_by` to the agent, keeping the ticket's other collaborators. When that changes the map (the first lock by a new agent), it is an update of the ticket, gated on `lock`, or on `update` for a caller who locks through `update`: the history records `collaborators.processed_by`, and hooks hear an `update`. That update is written over the ticket as the lock read it, so it needs no revision in a folder with [`require_revision`](/folders#requiring-the-revision). Every lock also writes a history row of its own (`lock_type`: `lock` or `extend`).
+A lock lasts `LOCK_PERIOD` seconds (300 by default); the holder locking again extends it, and anyone else gets `LOCKED_ENTRY`, naming the holder. Locking a ticket also sets `collaborators.processed_by` to the agent, keeping the ticket's other collaborators. When that changes the map (the first lock by a new agent), it is an update of the ticket, gated on `lock`, or on `update` for a caller who locks through `update`: the history records `collaborators.processed_by`, and hooks hear an `update`. That update is written over the revision the lock read, so it works in a folder with [`require_revision`](/folders#requiring-the-revision), and a ticket changed in between answers `CONFLICT`, with no lock taken. Every lock also writes a history row of its own (`lock_type`: `lock` or `extend`).
 
 While a lock is held, a plain `update`, a `delete` or a `move` by anyone other than the lock holder is blocked. The permission gate runs first, so an unauthorized caller still gets a "not allowed" answer rather than a hint that the entry is merely locked.
 

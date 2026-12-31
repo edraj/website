@@ -39,7 +39,7 @@ This release lets a catalog be published on the web and adds blogs, maps, page-w
   ```
 
 - **New settings, off by default:** `PUBLIC_QUERY_SNAPSHOT_SECONDS` (0) keeps a visitor's `/public/query` answer for the next visitor asking the same, and `CATALOG_MAP_TILES_URL` (empty) names the base map under catalog maps (see [Settings](/settings)).
-- **`folder_rendering` takes `require_revision`.** A stock, unedited `folder_rendering` schema gets the field at the first start; an edited one needs it added by hand before a folder can set it. A folder whose body says `"require_revision": true` refuses a client's update that does not send the revision it read; a workflow step, a ticket's lock and a saved alteration carry the revision they read.
+- **`folder_rendering` takes `require_revision`.** A stock, unedited `folder_rendering` schema gets the field at the first start; an edited one needs it added by hand before a folder can set it. A folder whose body says `"require_revision": true` refuses an update, a workflow step included, that does not send the revision it read; a ticket's lock and a saved alteration carry the revision they read.
 - **A saved alteration writes each record over the revision its query read:** a record changed in between is listed in `failed` with `CONFLICT`, and the others go through (see [Alterations](/api-docs#alterations)).
 - **A workflow step's update events carry `workflow_action` and `previous_state`** beside `state`, so a plugin acts on the step from the event alone.
 - **Run `dmart check`** after the first start: it lists a schema whose body is not a JSON object as `schema_body_not_object`. The schema-reference job leaves such a schema without a version and goes on linking records.
