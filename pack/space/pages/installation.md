@@ -26,14 +26,14 @@ sudo rpm --import https://packages.imx.sh/dmart.asc
 sudo tee /etc/yum.repos.d/dmart.repo >/dev/null <<'EOF'
 [dmart]
 name=dmart
-baseurl=https://packages.imx.sh/rpm/fc44/x86_64
+baseurl=https://packages.imx.sh/rpm/fc45/x86_64
 gpgcheck=1
 gpgkey=https://packages.imx.sh/dmart.asc
 EOF
 sudo dnf install dmart
 ```
 
-On RHEL 9, Alma or Rocky, use `baseurl=https://packages.imx.sh/rpm/el9/x86_64`.
+The Fedora package is built for Fedora 45. It carries the static binary and names no library among its dependencies, so it installs on Fedora 44 as well. On RHEL 9, Alma or Rocky, use `baseurl=https://packages.imx.sh/rpm/el9/x86_64`.
 
 **Debian and Ubuntu (apt):**
 
@@ -111,7 +111,7 @@ Each release also carries the files below, on the releases page of csdmart's Git
 | Files | Runs on |
 |---|---|
 | `dmart-<v>-linux-musl-x64.tar.gz`, `dmart-<v>-linux-musl-arm64.tar.gz` | any Linux of that architecture: one fully static binary, the one the packages carry |
-| RPM (`el9`, `fc44`) and DEB | x86-64 only |
+| RPM (`el9`, `fc45`) and DEB | x86-64 only |
 | APK | x86-64 and aarch64 |
 | container image | amd64 and arm64 |
 | `cxb-<v>.tar.gz`, `catalog-<v>.tar.gz` | the two admin UIs as static files: the same bundles the binary serves |
